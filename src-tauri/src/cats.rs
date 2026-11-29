@@ -55,6 +55,8 @@ pub struct CatSkinConfig {
     pub flank_color: Option<String>,
     #[serde(default)]
     pub belly_bib_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_color: Option<String>,
     #[serde(default)]
     pub stripe_color: Option<String>,
     #[serde(default)]
@@ -77,6 +79,8 @@ pub struct CatSkinConfig {
     pub tail_tip_color: Option<String>,
     #[serde(default)]
     pub tail_fluffy: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_tail: Option<bool>,
     #[serde(default)]
     pub tail_stripes: Option<bool>,
 
@@ -579,6 +583,9 @@ pub fn save_custom_cats(cats: &[CatSkinConfig]) -> Result<(), String> {
 
 pub fn all_cats() -> Vec<CatSkinConfig> {
     let mut list = builtin_cats();
+    #[cfg(feature = "personal-skins")]
+    list.extend(personal_skins());
+
     let custom = load_custom_cats();
     for mut c in custom {
         c.builtin = false;
@@ -592,6 +599,24 @@ pub fn all_cats() -> Vec<CatSkinConfig> {
         }
     }
     list
+}
+
+#[cfg(feature = "personal-skins")]
+fn personal_skins() -> impl Iterator<Item = CatSkinConfig> {
+    [
+        include_str!("../../skins/paopao.json"),
+        include_str!("../../skins/pidun.json"),
+    ]
+    .into_iter()
+    .flat_map(|json| {
+        let mut skins: Vec<CatSkinConfig> =
+            serde_json::from_str(json).expect("bundled personal skins must be valid JSON");
+        for skin in &mut skins {
+            sanitize_and_validate_cat(skin).expect("bundled personal skin must be valid");
+            skin.builtin = true;
+        }
+        skins
+    })
 }
 
 fn is_valid_css_color(raw: &str) -> bool {
@@ -726,6 +751,7 @@ pub fn sanitize_and_validate_cat(cat: &mut CatSkinConfig) -> Result<(), String> 
     validate_opt_color("foreheadBridgeColor", &mut cat.forehead_bridge_color)?;
     validate_opt_color("flankColor", &mut cat.flank_color)?;
     validate_opt_color("bellyBibColor", &mut cat.belly_bib_color)?;
+    validate_opt_color("backColor", &mut cat.back_color)?;
     validate_opt_color("stripeColor", &mut cat.stripe_color)?;
     validate_opt_color("calicoPatchColor", &mut cat.calico_patch_color)?;
     validate_opt_color("earOuterColor", &mut cat.ear_outer_color)?;
@@ -964,6 +990,8 @@ pub fn cat_schema_guide() -> serde_json::Value {
             "earTilt": "Extra outward ear tilt in radians (-0.45 upright .. +0.65 outward/droopy, default 0.0)",
             "bodyChubbiness": "Torso fullness multiplier (0.80..1.25, default 1.0)"
         },
+        "shortTail": "Set true for a stubby tail. Front paws handle key presses for this skin.",
+        "backColor": "Optional saddle color across the back of the 3D torso.",
         "facialFeatureOptions": {
             "eyeScale": "Overall eye size multiplier (0.55..1.45, default 1.0)",
             "eyeAspect": "Eye height/width ratio (0.60 sleek narrow almond .. 1.40 big tall round eyes, default 1.0)",
@@ -1140,6 +1168,38 @@ pub fn cat_schema_guide() -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "personal-skins")]
+    #[test]
+    fn includes_both_personal_skins_with_their_custom_appearance() {
+        let skins: Vec<_> = personal_skins().collect();
+        assert_eq!(skins.len(), 2);
+        assert_eq!((&*skins[0].id, &*skins[0].name), ("paopao", "泡泡"));
+        assert_eq!((&*skins[1].id, &*skins[1].name), ("pidun", "屁墩"));
+        assert!(skins.iter().all(|skin| skin.builtin));
+        assert_eq!(skins[1].short_tail, Some(true));
+        assert_eq!(skins[1].back_color.as_deref(), Some("#292424"));
+    }
+
+    #[test]
+    fn preserves_short_tail_and_back_color_in_saved_skins() {
+        let mut cat: CatSkinConfig = serde_json::from_value(serde_json::json!({
+            "id": "corgi",
+            "name": "Corgi",
+            "furColor": "#c18252",
+            "shortTail": true,
+            "backColor": " #292424 "
+        }))
+        .expect("valid skin JSON");
+        sanitize_and_validate_cat(&mut cat).expect("valid short-tail skin");
+        let saved = serde_json::to_value(&cat).expect("serialize skin");
+        assert_eq!(saved["shortTail"], true);
+        assert_eq!(saved["backColor"], "#292424");
+
+        let existing = serde_json::to_value(&builtin_cats()[0]).expect("serialize existing skin");
+        assert!(existing.get("shortTail").is_none());
+        assert!(existing.get("backColor").is_none());
+    }
 
     #[test]
     fn validates_colors_and_clamps_contour_fields() {

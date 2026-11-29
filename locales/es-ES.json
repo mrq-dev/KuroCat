@@ -99,6 +99,8 @@
     "muted_short": "Silencio",
     "toggle_top": "Siempre visible",
     "toggle_yield_fullscreen": "Ceder ante pantalla completa",
+    "show_menu_bar_icon": "Mostrar icono en la barra de menús",
+    "menu_bar_icon_title": "El icono reaparece mientras la mascota está oculta o en pausa para que puedas volver a mostrarla.",
     "toggle_autostart": "Iniciar con el sistema",
     "toggle_autostart_admin": "Iniciar como administrador",
     "toggle_autostart_admin_title": "Requiere un aviso UAC al activar; luego inicia con privilegios sin avisos",

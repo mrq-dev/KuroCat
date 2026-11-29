@@ -62,6 +62,7 @@ export interface CatSkinConfig {
   foreheadBridgeColor?: string;
   flankColor?: string;
   bellyBibColor?: string;
+  backColor?: string;
   stripeColor?: string;
   calicoPatchColor?: string;
 
@@ -73,6 +74,7 @@ export interface CatSkinConfig {
   tailColor?: string;
   tailTipColor?: string;
   tailFluffy?: boolean;
+  shortTail?: boolean;
   tailStripes?: boolean;
 
   eyeColorTop: string;
@@ -151,6 +153,7 @@ export interface ResolvedSkin {
   tailColor: string;
   tailTipColor: string;
   tailFluffy: boolean;
+  shortTail: boolean;
   tailStripes: boolean;
   eyeColorTop: string;
   eyeColorBottom: string;
@@ -320,6 +323,7 @@ export function resolveCustomSkin(raw: CatSkinConfig): ResolvedSkin {
     tailColor: raw.tailColor || raw.earOuterColor || raw.maskColor || fur,
     tailTipColor: raw.tailTipColor || raw.earTipColor || raw.tailColor || fur,
     tailFluffy: Boolean(raw.tailFluffy),
+    shortTail: raw.shortTail === true,
     tailStripes: Boolean(raw.tailStripes || pattern === 'tabby'),
     eyeColorTop: raw.eyeColorTop || '#5a94d6',
     eyeColorBottom: raw.eyeColorBottom || raw.eyeColorTop || '#a3d2f2',

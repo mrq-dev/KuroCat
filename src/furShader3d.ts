@@ -39,6 +39,7 @@ export function withArmRootPush<T extends THREE.Material>(mat: T): T {
 export interface FurPalette3D {
   id: string;
   fur: string;
+  back?: string;
   light: string;
   dark: string;
   patchA: string;
@@ -358,6 +359,7 @@ export function resolveFurPalette3D(skin: CatSkinConfig, style: RenderStyle3D): 
       return {
         id: skin.id || 'custom',
         fur: furHex,
+        back: skin.backColor ? parseRgbOrHexColor(skin.backColor, furHex).hex : undefined,
         light: parseRgbOrHexColor(skin.bellyBibColor, '#faf8f2').hex,
         dark: parseRgbOrHexColor(skin.stripeColor || skin.furSecondaryColor || furHex, '#664422').hex,
         patchA: parseRgbOrHexColor(skin.maskColor, '#ea9445').hex,
@@ -435,6 +437,8 @@ export class FurShaderSystem {
   constructor() {
     this.uniforms = {
       uFur: { value: new THREE.Color('#141315') },
+      uBack: { value: new THREE.Color('#141315') },
+      uBackAmt: { value: 0 },
       uLight: { value: new THREE.Color('#f7f5ee') },
       uDark: { value: new THREE.Color('#141315') },
       uPatchA: { value: new THREE.Color('#141315') },
@@ -593,6 +597,8 @@ export class FurShaderSystem {
 
     const fragmentShader = `
       uniform vec3 uFur, uLight, uDark, uPatchA, uPatchB, uPoint, uInner, uPawColor, uEarOuter, uEarTip, uArmColor, uTailBase, uTailTip;
+      uniform vec3 uBack;
+      uniform float uBackAmt;
       uniform float uStripes, uMuzzle, uBib, uCalico, uTuxedo, uPoints, uInnerAmt, uShade, uIsDarkFur, uEarOuterAmt, uEarTipAmt, uArmColorAmt, uTailBaseAmt, uTailTipAmt, uTailStripes;
       uniform int uSpotCount;
       uniform vec4 uSpotPos[${MAX_CUSTOM_SPOTS}];
@@ -635,6 +641,13 @@ export class FurShaderSystem {
           vec3 hp = vec3(p.x / 0.62, (p.y - 1.56) / 0.44, p.z / 0.50);
           float headZone = smoothstep(1.22, 1.42, p.y);
           float torsoZone = 1.0 - smoothstep(1.18, 1.42, p.y);
+
+          if (uBackAmt > 0.5) {
+            float rear = -p.z / max(length(p.xz), 0.001);
+            float height = smoothstep(0.18, 0.46, p.y) * (1.0 - smoothstep(1.26, 1.43, p.y));
+            float saddle = smoothstep(0.16, 0.54, rear) * height;
+            col = mix(col, uBack, saddle);
+          }
 
           // Uniform-coherent early skips: solid Black Cat skips 100% of procedural pattern ALU ops!
           float hasHeadMark = uPoints + uMuzzle + uTuxedo + uStripes;
@@ -933,6 +946,8 @@ export class FurShaderSystem {
       (this.uniforms[key].value as THREE.Color).set(hex);
     };
     setColor('uFur', p.fur);
+    if (p.back) setColor('uBack', p.back);
+    this.uniforms.uBackAmt.value = p.back ? 1 : 0;
     setColor('uLight', p.light);
     setColor('uDark', p.dark);
     setColor('uPatchA', p.patchA);

@@ -1055,6 +1055,11 @@ html.win7-ulw-mode .floating-side-menu {
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
+#sw-menu-bar-icon[hidden],
+#btn-check-update[hidden] {
+  display: none !important;
+}
+
 .footer-btn:hover {
   background: rgba(255, 255, 255, 0.11);
 }

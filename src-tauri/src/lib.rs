@@ -561,6 +561,17 @@ pub fn set_pet_visible(app: &AppHandle, visible: bool) {
             update_macos_window_visible_cache(false);
         }
     }
+
+    #[cfg(target_os = "macos")]
+    {
+        let show_menu_bar_icon = app
+            .state::<AppState>()
+            .settings
+            .lock()
+            .unwrap()
+            .show_menu_bar_icon;
+        tray::sync_menu_bar_icon(app, show_menu_bar_icon);
+    }
 }
 
 pub fn set_pet_always_on_top_with_yield(
@@ -1376,6 +1387,8 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
         sync_live_capture_window(&app, patch.live_capture_enabled, &patch.keyboard_layout);
     }
     tray::sync_checkmarks(&patch);
+    #[cfg(target_os = "macos")]
+    tray::sync_menu_bar_icon(&app, patch.show_menu_bar_icon);
     let _ = app.emit("kuro-settings", patch.clone());
     if patch.language != prev_language {
         tray::refresh_tray_language(&app);
@@ -3002,6 +3015,11 @@ fn get_app_version() -> String {
 }
 
 #[tauri::command]
+fn get_official_updates_enabled() -> bool {
+    updater::OFFICIAL_UPDATES_ENABLED
+}
+
+#[tauri::command]
 fn get_cached_update_info() -> Option<updater::UpdateInfo> {
     updater::get_cached_update_info()
 }
@@ -3240,6 +3258,8 @@ pub fn reload_and_emit_all(app: &AppHandle) {
         set_pet_visible(app, !should_hide_desktop_pet(&disk_settings));
     }
     tray::sync_checkmarks(&disk_settings);
+    #[cfg(target_os = "macos")]
+    tray::sync_menu_bar_icon(app, disk_settings.show_menu_bar_icon);
     if lang_changed {
         tray::refresh_tray_language(app);
     } else {
@@ -7204,6 +7224,7 @@ pub fn run() {
             save_window_pos,
             reset_position,
             create_desktop_shortcut,
+            get_official_updates_enabled,
             get_cached_update_info,
             check_for_update,
             install_update,

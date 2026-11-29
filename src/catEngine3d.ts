@@ -938,6 +938,7 @@ export class KuroCatEngine3D {
   private currentContour: CatContourResolved = resolveCatContour(null);
   private lastContourKey = '';
   private tailFluffy = false;
+  private shortTail = false;
   private earMountX = 0.295;
   private earMountY = 0.255;
   private earBaseTilt = 0.06;
@@ -2378,6 +2379,7 @@ export class KuroCatEngine3D {
     const contour = resolveCatContour(skin);
     this.currentContour = contour;
     this.tailFluffy = Boolean(skin.tailFluffy);
+    this.shortTail = skin.shortTail === true;
 
     const key = [
       contour.faceShape,
@@ -3166,12 +3168,39 @@ export class KuroCatEngine3D {
       arm.paw.scale.set(0.120, 0.078, 0.112);
       arm.paw.rotation.set(0, 0, 0);
     }
-    for (let i = 0; i < this.tailRestPts.length; i++) {
-      this.attachLocal(this.tailRestPts[i], this.tailCurve.points[i]);
+    if (this.shortTail) {
+      this.placeShortTail();
+    } else {
+      for (let i = 0; i < this.tailRestPts.length; i++) {
+        this.attachLocal(this.tailRestPts[i], this.tailCurve.points[i]);
+      }
     }
+    this.updateTailMesh();
+  }
+
+  private placeShortTail(wag = 0): void {
+    const hipWidth = this.currentContour.bodyChubbiness;
+    const baseY = 0.23 - this.sleepAmt * 0.06;
+    const recoil = Math.min(1, this.tailRecoil);
+    const points = this.tailCurve.points;
+    for (let i = 0; i < points.length; i++) {
+      const t = i / (points.length - 1);
+      this.tmpTailScratch.set(
+        hipWidth * (0.64 + (0.19 - recoil * 0.05) * t),
+        baseY + (0.06 + this.stretchAmt * 0.06 - recoil * 0.08) * t + 0.03 * t * t,
+        -0.27 + (0.02 + wag) * t,
+      );
+      this.attachLocal(this.tmpTailScratch, points[i]);
+    }
+  }
+
+  private updateTailMesh(): void {
+    const fluffyScale = this.tailFluffy ? 1.38 : 1;
     this.tailLimb.update(
-      (uu, out) => this.tailCurve.getPoint(uu, out),
-      (uu) => mix(0.068, 0.044, uu) * (this.tailFluffy ? 1.38 : 1.0) * (1 - 0.12 * Math.sin(uu * Math.PI)),
+      (u, out) => this.tailCurve.getPoint(u, out),
+      this.shortTail
+        ? (u) => mix(0.100, 0.070, u) * fluffyScale
+        : (u) => mix(0.068, 0.044, u) * fluffyScale * (1 - 0.12 * Math.sin(u * Math.PI)),
     );
   }
 
@@ -3896,7 +3925,7 @@ export class KuroCatEngine3D {
     thresholdPx: number,
     tipThresholdPx = thresholdPx,
   ): boolean {
-    if (this.peekAmt >= 0.50) return false;
+    if (this.shortTail || this.peekAmt >= 0.50) return false;
     this.camera.updateMatrixWorld(false);
     const samples = 10;
     let prevX = 0;
@@ -3955,13 +3984,13 @@ export class KuroCatEngine3D {
       this.hitTestTailCurveInClientSpace(this.tailCurve, clientX, clientY, rect, 36, 42) ||
       (this.tailLastPokeCurve &&
         this.elapsed - this.tailLastPokeAt < 3.0 &&
-        this.hitTestTailCurveInClientSpace(this.tailLastPokeCurve, clientX, clientY, rect, 42, 46)) ||
-      (this.peekAmt < 0.50 && this.raycaster.intersectObjects(this.tailHitMeshes, false).length > 0)
+        this.hitTestTailCurveInClientSpace(this.tailLastPokeCurve, clientX, clientY, rect, 42, 46))
     ) {
       return 'tail';
     }
 
     const bodyHits = this.raycaster.intersectObjects(this.petMeshes, false);
+    if (this.isTailInFrontOfPet(bodyHits[0]?.distance)) return 'tail';
     if (bodyHits.length === 0) return null;
 
     this.headMount.updateMatrixWorld(true);
@@ -3977,6 +4006,12 @@ export class KuroCatEngine3D {
       return 'head';
     }
     return 'body';
+  }
+
+  private isTailInFrontOfPet(bodyDistance = Infinity): boolean {
+    if (this.peekAmt >= 0.50) return false;
+    const [tailHit] = this.raycaster.intersectObjects(this.tailHitMeshes, false);
+    return Boolean(tailHit && (!this.shortTail || tailHit.distance < bodyDistance));
   }
 
   public onCatTapAtClientPoint(clientX: number, clientY: number): CatHitZone {
@@ -4068,12 +4103,13 @@ export class KuroCatEngine3D {
     }
 
     const useTail =
-      this.tailKeyMode === 'custom'
+      !this.shortTail &&
+      (this.tailKeyMode === 'custom'
         ? this.tailKeyIdSet.has(k.spec.id)
         : !this.isCross &&
           this.tailKeyMode !== 'off' &&
           (this.desk.isRightEdgeTailKey(k.spec.id) ||
-            (this.tailKeyMode === 'smart' && (k.spec.id === 'space' || k.spec.id === 'enter')));
+            (this.tailKeyMode === 'smart' && (k.spec.id === 'space' || k.spec.id === 'enter'))));
     if (useTail) {
       this.triggerTailKey(k.spec.id, k.spec.bubble || k.spec.label || k.spec.id);
       return;
@@ -4333,6 +4369,7 @@ export class KuroCatEngine3D {
 
       this.raycaster.setFromCamera(this.cursorNdc, this.camera);
       const hits = this.raycaster.intersectObjects(this.petMeshes, false);
+      if (this.shortTail && this.isTailInFrontOfPet(hits[0]?.distance)) overInteractive = true;
       if (hits.length > 0 && (this.peekAmt > 0.35 || hits[0].point.y >= 0.92)) {
         this.headMount.updateMatrixWorld(true);
         const localPt = hits[0].point.clone();
@@ -6071,7 +6108,7 @@ export class KuroCatEngine3D {
     let gpTailActive = false;
     if (gamepadHolding) {
       const gpRes = this.desk.gamepadLimbTargets(this.tmpGpL, this.tmpGpR, this.tmpGpTail);
-      gpTailActive = gpRes.tailActive;
+      gpTailActive = gpRes.tailActive && !this.shortTail;
       if (gpTailActive) {
         if (!this.gpTailHasPos) {
           this.gpTailTipSmooth.copy(this.tmpGpTail);
@@ -6112,7 +6149,7 @@ export class KuroCatEngine3D {
         const dst = i - 1 < 4 ? this.tmpTailPath[i - 1] : tipWorld;
         this.tailCurve.points[i].lerp(dst, this.gpTailReach);
       }
-    } else if (this.tailTap.reach > 0.01 && this.tailTap.keyId) {
+    } else if (!this.shortTail && this.tailTap.reach > 0.01 && this.tailTap.keyId) {
       const tipWorld = this.desk.keyTopWorld(this.tailTap.keyId, this.tailTap.tip);
       tipWorld.y += this.tailTap.hover + 0.045;
       const root = this.tailCurve.points[0];
@@ -6131,15 +6168,14 @@ export class KuroCatEngine3D {
     const tailHoverTarget = this.tailTap.down ? 0 : 0.095;
     this.tailTap.hover += (tailHoverTarget - this.tailTap.hover) * approach(34, dt);
 
-    const fluffyMul = this.tailFluffy ? 1.38 : 1.0;
     const showTail = peek < 0.50;
     this.tailLimb.fill.mesh.visible = showTail;
     for (const c of this.tailLimb.caps) c.visible = showTail;
     if (showTail) {
-      this.tailLimb.update(
-        (u, out) => this.tailCurve.getPoint(u, out),
-        (u) => mix(0.068, 0.044, u) * fluffyMul * (1 - 0.12 * Math.sin(u * Math.PI)),
-      );
+      if (this.shortTail) {
+        this.placeShortTail(Math.sin(this.tailPhase * 2) * 0.045 * tailSway);
+      }
+      this.updateTailMesh();
     }
 
     // 9) Sleek Unified KuroCat Arms + Cozy Tucked Idle Belly Paws + Privacy Eye-Cover / Gamepad / Scruff / Edge-Peek Grip / Groom / Stretch / Knead!

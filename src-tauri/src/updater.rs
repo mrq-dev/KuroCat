@@ -14,10 +14,16 @@ const BG_UPDATE_JITTER_SECS: u64 = 3 * 60;
 const BG_UPDATE_SLEEP_STEP_SECS: u64 = 60;
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+// An official installer would replace the local customizations.
+pub const OFFICIAL_UPDATES_ENABLED: bool = false;
+const UPDATES_DISABLED: &str = "当前定制版已关闭官方更新。";
 
 static LATEST_UPDATE_CACHE: OnceLock<Mutex<Option<UpdateInfo>>> = OnceLock::new();
 
 pub fn get_cached_update_info() -> Option<UpdateInfo> {
+    if !OFFICIAL_UPDATES_ENABLED {
+        return None;
+    }
     LATEST_UPDATE_CACHE
         .get_or_init(|| Mutex::new(None))
         .lock()
@@ -703,6 +709,9 @@ fn fetch_latest_release_json() -> Result<String, String> {
 }
 
 pub fn check_latest_update() -> Result<UpdateInfo, String> {
+    if !OFFICIAL_UPDATES_ENABLED {
+        return Err(UPDATES_DISABLED.to_owned());
+    }
     let raw_json = fetch_latest_release_json()?;
     let rel: GhRelease = serde_json::from_str(&raw_json)
         .map_err(|e| format!("解析最新版本信息失败: {}", e))?;
@@ -1130,6 +1139,9 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
 }
 
 pub fn perform_update_install(app: &AppHandle, info: UpdateInfo) -> Result<(), String> {
+    if !OFFICIAL_UPDATES_ENABLED {
+        return Err(UPDATES_DISABLED.to_owned());
+    }
     if !info.has_update {
         emit_progress(
             app,
@@ -1200,6 +1212,9 @@ fn sleep_interval_with_wake_detect(target_secs: u64) {
 }
 
 pub fn start_background_update_checker(app: AppHandle) {
+    if !OFFICIAL_UPDATES_ENABLED {
+        return;
+    }
     std::thread::spawn(move || {
         // Gentle initial delay after launch so startup stays instant & quiet
         std::thread::sleep(std::time::Duration::from_secs(BG_UPDATE_INITIAL_DELAY_SECS));
@@ -1381,10 +1396,17 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires live internet access to GitHub API"]
-    fn live_check_latest_update_uses_native_http() {
-        let info = check_latest_update().expect("native WinHTTP release check should succeed");
-        assert!(!info.latest_version.is_empty());
-        assert!(info.download_url.is_some());
+    fn local_build_disables_official_update_checks() {
+        assert_eq!(check_latest_update().unwrap_err(), UPDATES_DISABLED);
+        assert!(get_cached_update_info().is_none());
+    }
+
+    #[test]
+    #[ignore = "requires live internet access to the official release endpoints"]
+    fn native_release_fetch_returns_valid_metadata() {
+        let json = fetch_latest_release_json().expect("native release fetch should succeed");
+        let release: GhRelease = serde_json::from_str(&json).expect("valid release metadata");
+        assert!(!release.tag_name.is_empty());
+        assert!(!release.assets.is_empty());
     }
 }

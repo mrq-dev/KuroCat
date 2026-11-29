@@ -1254,6 +1254,7 @@ export class KuroCatEngine {
       return dx * dx + dy * dy <= 1.0;
     };
     if (inEllipse(z.nose)) return 'nose';
+    const shortTail = this.customSkin?.shortTail === true;
     if (this.peekAmount < 0.55 && z.tailPts.length > 0) {
       const hitPts = (pts: readonly Vec2[], rad: number) => {
         for (let i = 0; i < pts.length; i++) {
@@ -1271,8 +1272,11 @@ export class KuroCatEngine {
         return false;
       };
       if (
-        hitPts(z.tailPts, 36) ||
-        (this.tailLastPokePts.length > 0 && performance.now() - this.tailLastPokeAt < 3000 && hitPts(this.tailLastPokePts, 42))
+        hitPts(z.tailPts, shortTail ? 13 : 36) ||
+        (!shortTail &&
+          this.tailLastPokePts.length > 0 &&
+          performance.now() - this.tailLastPokeAt < 3000 &&
+          hitPts(this.tailLastPokePts, 42))
       ) {
         return 'tail';
       }
@@ -1510,7 +1514,7 @@ export class KuroCatEngine {
     prevAnyKeyAt: number,
     now: number,
   ): boolean {
-    if (this.tailKeyMode === 'off') return false;
+    if (this.customSkin?.shortTail || this.tailKeyMode === 'off') return false;
     if (this.tailKeyMode === 'custom') {
       return this.tailKeyIdSet.has(spec.id);
     }
@@ -4191,7 +4195,7 @@ export class KuroCatEngine {
       // Plan A Gamepad 3-limb coordination: route signature 2D cat tail onto 3rd+ simultaneous control!
       if (this.gamepadActive && !this.privacyMode && !this.asleep && this.peekAmount < 0.22) {
         const limbs = this.computeGamepad2DLimbs();
-        if (limbs.tail) {
+        if (limbs.tail && !this.customSkin?.shortTail) {
           if (!this.catTail.active && this.catTail.reach < 0.08) {
             const hipRight = this.spinePoint(0.84, 0);
             this.catTail.tipX = hipRight.x + 126;
@@ -5191,7 +5195,9 @@ export class KuroCatEngine {
     const gentleDrift = Math.sin(this.tailDriftPhase) * swayAmp;
     const hipRight = this.spinePoint(0.84, 0);
 
-    const startX = hipRight.x + 56;
+    const shortTail = this.customSkin?.shortTail === true;
+    const hipOffset = shortTail ? 70 * (this.customSkin?.contour.bodyChubbiness ?? 1) : 56;
+    const startX = hipRight.x + hipOffset;
     const startY = hipRight.y - 2 + this.sleepAmount * 14;
     let restCp1X = startX + 34;
     let restCp1Y = startY + 4 + gentleDrift * 0.25;
@@ -5253,7 +5259,7 @@ export class KuroCatEngine {
     }
 
     // Grumpy 3-beat desk-thump pose when cross (lifts up smoothly, slams down onto desk!)
-    const r = Math.max(0, Math.min(1, this.catTail.reach));
+    const r = shortTail ? 0 : Math.max(0, Math.min(1, this.catTail.reach));
     const smoothR = r * r * (3 - 2 * r);
     const thumpBlend = this.crossAmount * (1 - smoothR);
     if (thumpBlend > 0.01) {
@@ -5272,6 +5278,16 @@ export class KuroCatEngine {
       restCp2Y += (thCp2Y - restCp2Y) * thumpBlend;
       restEndX += (thEndX - restEndX) * thumpBlend;
       restEndY += (thEndY - restEndY) * thumpBlend;
+    }
+
+    if (shortTail) {
+      const lengthScale = 0.28;
+      restCp1X = startX + (restCp1X - startX) * lengthScale;
+      restCp1Y = startY + (restCp1Y - startY) * lengthScale;
+      restCp2X = startX + (restCp2X - startX) * lengthScale;
+      restCp2Y = startY + (restCp2Y - startY) * lengthScale;
+      restEndX = startX + (restEndX - startX) * lengthScale;
+      restEndY = startY + (restEndY - startY) * lengthScale;
     }
 
     const patEndX = this.catTail.tipX;
@@ -5346,7 +5362,7 @@ export class KuroCatEngine {
 
     if (this.customSkin) {
       const s = this.customSkin;
-      const tailW = s.tailFluffy ? 20.0 : 16.0;
+      const tailW = (s.shortTail ? 19 : 16) + (s.tailFluffy ? 4 : 0);
       if (s.outlineColor) {
         if (!this.chromaKeyBg) {
           ctx.shadowColor = 'rgba(30, 32, 40, 0.22)';

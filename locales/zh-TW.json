@@ -99,6 +99,8 @@
     "muted_short": "已靜音",
     "toggle_top": "始終置頂顯示",
     "toggle_yield_fullscreen": "全螢幕影片/遊戲自動退讓",
+    "show_menu_bar_icon": "顯示選單列圖示",
+    "menu_bar_icon_title": "桌寵隱藏或暫停時，選單列圖示會暫時顯示，方便恢復桌寵。",
     "toggle_autostart": "開機自動啟動",
     "toggle_autostart_admin": "以系統管理員自啟",
     "toggle_autostart_admin_title": "僅設定時需一次 UAC 授權，之後開機免彈窗靜默提權（適合長期遊戲）",

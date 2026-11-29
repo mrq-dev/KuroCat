@@ -99,6 +99,8 @@
     "muted_short": "Mudo",
     "toggle_top": "Sempre no topo",
     "toggle_yield_fullscreen": "Ceder em tela cheia",
+    "show_menu_bar_icon": "Mostrar ícone na barra de menus",
+    "menu_bar_icon_title": "O ícone reaparece enquanto o pet está oculto ou pausado para que você possa exibi-lo novamente.",
     "toggle_autostart": "Iniciar com o sistema",
     "toggle_autostart_admin": "Iniciar como administrador",
     "toggle_autostart_admin_title": "Pede UAC só ao ativar; depois inicia elevado em silêncio no login",

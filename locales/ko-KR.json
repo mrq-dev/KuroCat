@@ -99,6 +99,8 @@
     "muted_short": "음소거",
     "toggle_top": "항상 위에 표시",
     "toggle_yield_fullscreen": "전체 화면 시 자동 양보",
+    "show_menu_bar_icon": "메뉴 막대 아이콘 표시",
+    "menu_bar_icon_title": "펫이 숨겨져 있거나 일시 정지된 동안에는 다시 표시할 수 있도록 메뉴 막대 아이콘이 나타납니다.",
     "toggle_autostart": "시작 시 자동 실행",
     "toggle_autostart_admin": "관리자 권한으로 자동 실행",
     "toggle_autostart_admin_title": "설정 시 UAC 1회 승인 후, 다음 로그인부터 팝업 없이 관리자 권한으로 자동 실행",

@@ -1540,10 +1540,11 @@ async function bootstrap(): Promise<void> {
   }
 
   try {
-    const [loadedSettings, loadedCats, loadedVer, resolvedLoc, loadedAdmin] = await Promise.all([
+    const [loadedSettings, loadedCats, loadedVer, updatesEnabled, resolvedLoc, loadedAdmin] = await Promise.all([
       invoke<AppSettings>('get_settings'),
       invoke<CatSkinConfig[]>('get_cats'),
       invoke<string>('get_app_version'),
+      invoke<boolean>('get_official_updates_enabled').catch(() => false),
       invoke<string>('get_resolved_locale').catch(() => ''),
       invoke<{ supported: boolean; elevated: boolean }>('get_admin_status').catch(() => ({
         supported: false,
@@ -1551,6 +1552,8 @@ async function bootstrap(): Promise<void> {
       })),
     ]);
     settings = loadedSettings;
+    const updateButton = document.getElementById('btn-check-update');
+    if (updateButton) updateButton.hidden = !updatesEnabled;
     adminStatus = loadedAdmin;
     lastKnownLockState = settings.clickThroughLocked;
     if (Array.isArray(loadedCats) && loadedCats.length > 0) {

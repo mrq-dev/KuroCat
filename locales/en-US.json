@@ -99,6 +99,8 @@
     "muted_short": "Muted",
     "toggle_top": "Always on Top",
     "toggle_yield_fullscreen": "Yield to Fullscreen Apps",
+    "show_menu_bar_icon": "Show Menu Bar Icon",
+    "menu_bar_icon_title": "The menu bar icon reappears while the pet is hidden or paused so you can bring it back.",
     "toggle_autostart": "Launch at Startup",
     "toggle_autostart_admin": "Start as Administrator",
     "toggle_autostart_admin_title": "Requires one UAC prompt to enable, then launches elevated silently at logon (ideal for games)",

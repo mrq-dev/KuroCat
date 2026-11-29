@@ -47,6 +47,7 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
+        "languages": ["SimpChinese"],
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico",
         "sidebarImage": "icons/nsis-sidebar.bmp",

@@ -99,6 +99,8 @@
     "muted_short": "已静音",
     "toggle_top": "始终置顶显示",
     "toggle_yield_fullscreen": "全屏看视频/游戏自动退让",
+    "show_menu_bar_icon": "显示菜单栏图标",
+    "menu_bar_icon_title": "桌宠隐藏或暂停时，菜单栏图标会暂时显示，方便恢复桌宠。",
     "toggle_autostart": "开机自动启动",
     "toggle_autostart_admin": "以管理员身份自启",
     "toggle_autostart_admin_title": "仅设置时需一次 UAC 授权，之后开机免弹窗静默提权（适合长期游戏）",

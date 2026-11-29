@@ -703,17 +703,6 @@ fn build_tray_menu(
             ],
         )?
     };
-    let check_update = MenuItem::with_id(
-        app,
-        "check_update",
-        tf(
-            lang,
-            "tray.check_update",
-            &[("ver", crate::updater::CURRENT_VERSION.to_string())],
-        ),
-        true,
-        None::<&str>,
-    )?;
     let quit = MenuItem::with_id(app, "quit", t(lang, "tray.quit"), true, None::<&str>)?;
 
     // Consolidate appearance/scale/keyboard/tail/interaction toggles into one clean submenu
@@ -807,8 +796,6 @@ fn build_tray_menu(
             &obs_menu,
             &system_menu,
             &sep2,
-            &check_update,
-            &quit,
         ],
     )?;
 
@@ -827,10 +814,24 @@ fn build_tray_menu(
             &obs_menu,
             &system_menu,
             &sep2,
-            &check_update,
-            &quit,
         ],
     )?;
+
+    if crate::updater::OFFICIAL_UPDATES_ENABLED {
+        let check_update = MenuItem::with_id(
+            app,
+            "check_update",
+            tf(
+                lang,
+                "tray.check_update",
+                &[("ver", crate::updater::CURRENT_VERSION.to_string())],
+            ),
+            true,
+            None::<&str>,
+        )?;
+        menu.append(&check_update)?;
+    }
+    menu.append(&quit)?;
 
     let handles = TrayCheckHandles {
         feed_treat,
@@ -894,6 +895,14 @@ fn build_tray_menu(
     };
 
     Ok((menu, handles))
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn sync_menu_bar_icon(app: &AppHandle, show_menu_bar_icon: bool) {
+    if let Some(tray) = app.tray_by_id("kuro-tray") {
+        // Keep a way to reopen settings whenever the desktop pet is hidden.
+        let _ = tray.set_visible(show_menu_bar_icon || !is_pet_visible(app));
+    }
 }
 
 pub fn refresh_tray_menu(app: &AppHandle) {
@@ -1503,6 +1512,9 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+
+    #[cfg(target_os = "macos")]
+    sync_menu_bar_icon(app, initial.show_menu_bar_icon);
 
     Ok(())
 }

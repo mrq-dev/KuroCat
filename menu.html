@@ -662,6 +662,11 @@
               <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
             </button>
 
+            <button class="toggle-row" data-action="toggle-menu-bar-icon" type="button" role="switch" aria-checked="true" id="sw-menu-bar-icon" data-i18n-title="menu.menu_bar_icon_title" hidden>
+              <span class="toggle-label" data-i18n="menu.show_menu_bar_icon">显示菜单栏图标</span>
+              <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+            </button>
+
             <button class="toggle-row" data-action="toggle-autostart" type="button" role="switch" aria-checked="false" id="sw-autostart">
               <span class="toggle-label" data-i18n="menu.toggle_autostart">开机自动启动</span>
               <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
@@ -874,7 +879,7 @@
 
       <!-- Fixed Bottom Footer -->
       <div class="tab-footer">
-        <button class="footer-btn" data-action="check-update" id="btn-check-update" type="button">
+        <button class="footer-btn" data-action="check-update" id="btn-check-update" type="button" hidden>
           <span id="update-hint">检查更新 v5.1.3</span>
         </button>
         <button class="footer-btn danger" data-action="quit" data-i18n="menu.quit" type="button">退出</button>

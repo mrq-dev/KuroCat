@@ -22,6 +22,7 @@ interface AppSettings {
   opacity?: number;
   alwaysOnTop: boolean;
   yieldOnFullscreen?: boolean;
+  showMenuBarIcon?: boolean;
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
   soundEnabled: boolean;
@@ -193,6 +194,7 @@ let resolvedBackendLocale: string | null = null;
 let sliderDragging = false;
 let opacitySliderDragging = false;
 let volumeSliderDragging = false;
+let officialUpdatesEnabled = false;
 let currentAppVersion = '5.1.5';
 let cachedUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
@@ -382,6 +384,7 @@ function renderFooterUpdateState(customLabel?: string, ready = false): void {
   const hint = document.getElementById('update-hint');
   const isReady = ready || Boolean(cachedUpdateInfo?.hasUpdate);
   if (btnCheckUpdateEl) {
+    btnCheckUpdateEl.hidden = !officialUpdatesEnabled;
     btnCheckUpdateEl.classList.toggle('update-ready', isReady);
   }
   if (!hint) return;
@@ -605,6 +608,10 @@ function syncUI(): void {
   setToggleSwitch('sw-emotion-hotkeys', settings.expressionHotkeys !== false);
   setToggleSwitch('sw-top', settings.alwaysOnTop);
   setToggleSwitch('sw-yield-fullscreen', Boolean(settings.yieldOnFullscreen));
+  const showMenuBarIcon = settings.showMenuBarIcon;
+  const menuBarIconSwitch = document.getElementById('sw-menu-bar-icon');
+  if (menuBarIconSwitch) menuBarIconSwitch.hidden = showMenuBarIcon === undefined;
+  setToggleSwitch('sw-menu-bar-icon', showMenuBarIcon === true);
   setToggleSwitch('sw-autostart', settings.autostart);
   setToggleSwitch('sw-autostart-admin', Boolean(settings.autostart && settings.autostartAdmin));
   renderPauseHotkeyUI();
@@ -1217,6 +1224,11 @@ async function bootstrap(): Promise<void> {
         case 'toggle-yield-fullscreen':
           void applySettingsPatch({ yieldOnFullscreen: !settings.yieldOnFullscreen });
           break;
+        case 'toggle-menu-bar-icon':
+          if (settings.showMenuBarIcon !== undefined) {
+            void applySettingsPatch({ showMenuBarIcon: !settings.showMenuBarIcon });
+          }
+          break;
         case 'toggle-autostart':
           void applyAutostartMode(!settings.autostart, false);
           break;
@@ -1319,15 +1331,17 @@ async function bootstrap(): Promise<void> {
 
   let inTauri = true;
   try {
-    const [loadedSettings, loadedCats, ver, cachedUpd, resolvedLoc, loadedAdmin] = await Promise.all([
+    const [loadedSettings, loadedCats, ver, updatesEnabled, cachedUpd, resolvedLoc, loadedAdmin] = await Promise.all([
       invoke<AppSettings>('get_settings'),
       invoke<CatSkinConfig[]>('get_cats'),
       invoke<string>('get_app_version'),
+      invoke<boolean>('get_official_updates_enabled').catch(() => false),
       invoke<UpdateInfo | null>('get_cached_update_info').catch(() => null),
       invoke<string>('get_resolved_locale').catch(() => ''),
       invoke<AdminStatus>('get_admin_status').catch(() => ({ supported: false, elevated: false })),
     ]);
     settings = loadedSettings;
+    officialUpdatesEnabled = updatesEnabled;
     adminStatus = loadedAdmin;
     if (Array.isArray(loadedCats) && loadedCats.length > 0) {
       catList = loadedCats;

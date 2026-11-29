@@ -11,6 +11,11 @@ fn default_lao_wu_handover() -> bool {
     true
 }
 
+#[cfg(target_os = "macos")]
+fn default_show_menu_bar_icon() -> bool {
+    true
+}
+
 fn default_mcp_enabled() -> bool {
     true
 }
@@ -485,6 +490,9 @@ pub struct AppSettings {
     pub always_on_top: bool,
     #[serde(default)]
     pub yield_on_fullscreen: bool,
+    #[cfg(target_os = "macos")]
+    #[serde(default = "default_show_menu_bar_icon")]
+    pub show_menu_bar_icon: bool,
     pub click_through_locked: bool,
     pub show_key_bubbles: bool,
     pub sound_enabled: bool,
@@ -573,6 +581,8 @@ impl Default for AppSettings {
             opacity: default_opacity(),
             always_on_top: true,
             yield_on_fullscreen: false,
+            #[cfg(target_os = "macos")]
+            show_menu_bar_icon: default_show_menu_bar_icon(),
             click_through_locked: false,
             show_key_bubbles: true,
             sound_enabled: true,
@@ -934,6 +944,20 @@ mod tests {
         assert_eq!(parsed.tail_key_mode, "smart");
         assert_eq!(parsed.tail_key_ids, default_tail_key_ids());
         assert!(!parsed.typing_sound_enabled);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn menu_bar_icon_defaults_to_visible_and_preserves_hidden_setting() {
+        let mut legacy = serde_json::to_value(AppSettings::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("showMenuBarIcon");
+        let defaulted: AppSettings = serde_json::from_value(legacy.clone()).unwrap();
+        assert!(defaulted.show_menu_bar_icon);
+
+        legacy["showMenuBarIcon"] = serde_json::json!(false);
+        let hidden: AppSettings = serde_json::from_value(legacy).unwrap();
+        assert!(!hidden.show_menu_bar_icon);
+        assert_eq!(serde_json::to_value(hidden).unwrap()["showMenuBarIcon"], false);
     }
 
     #[test]

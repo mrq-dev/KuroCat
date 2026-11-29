@@ -99,6 +99,8 @@
     "muted_short": "Stumm",
     "toggle_top": "Immer im Vordergrund",
     "toggle_yield_fullscreen": "Bei Vollbild zurücktreten",
+    "show_menu_bar_icon": "Symbol in der Menüleiste anzeigen",
+    "menu_bar_icon_title": "Ist das Haustier ausgeblendet oder pausiert, erscheint das Symbol vorübergehend, damit du es wieder einblenden kannst.",
     "toggle_autostart": "Mit System starten",
     "toggle_autostart_admin": "Als Administrator starten",
     "toggle_autostart_admin_title": "Einmalige UAC-Bestätigung beim Aktivieren, danach stiller Admin-Autostart",

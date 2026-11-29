@@ -16,6 +16,7 @@ path = "src/main.rs"
 [features]
 default = []
 layout-108 = []
+personal-skins = []
 win7 = ["tauri/custom-protocol"]
 
 [build-dependencies]
