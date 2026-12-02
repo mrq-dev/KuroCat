@@ -8337,7 +8337,8 @@ export class KuroCatEngine {
     const hcy = headCenter.y;
 
     const contour = s.contour;
-    const hwScale = contour.headWidth;
+    const corgi = s.id === 'pidun';
+    const hwScale = contour.headWidth * (corgi ? 1.13 : 1);
     const jawSq = contour.jawSquareness;
     const chubby = contour.bodyChubbiness;
     const isFox = contour.faceShape === 'fox';
@@ -8728,7 +8729,7 @@ export class KuroCatEngine {
       const baseEarRot =
         earShape === 'wide' ? 0.28 : earShape === 'folded' ? 0.34 : earShape === 'floppy' ? 0.14 : 0.08;
       ctx.rotate(sideSign * (baseEarRot + contour.earTilt - earPerk + twitch));
-      ctx.scale(earScale, earScale);
+      ctx.scale(earScale * (corgi ? 1.14 : 1), earScale * (corgi ? 0.87 : 1));
 
       const earPath = (strokeOnly = false) => {
         ctx.beginPath();
@@ -8896,13 +8897,30 @@ export class KuroCatEngine {
     const customNoseWiggleY = -1.4 * this.boopCrossEye - 1.3 * Math.max(this.yawnAmount, this.tailYowlAmount * 0.85);
     const noseBaseY = 11.4 + contour.noseOffsetY * 7.0 + customNoseWiggleY;
     const nScale = contour.noseScale;
+    if (corgi) {
+      const muzzle = ctx.createRadialGradient(wShift, noseBaseY + 4, 6, wShift, noseBaseY + 6, 34);
+      muzzle.addColorStop(0, '#fff4e5');
+      muzzle.addColorStop(0.62, s.bellyBibColor || '#f4e8d4');
+      muzzle.addColorStop(1, 'rgba(235, 206, 179, 0)');
+      ctx.fillStyle = muzzle;
+      ctx.beginPath();
+      ctx.ellipse(wShift, noseBaseY + 7, 32, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     if (s.noseColor && contour.noseShape !== 'none') {
       ctx.save();
       ctx.translate(wShift, noseBaseY);
       ctx.scale(nScale, nScale);
       ctx.fillStyle = s.noseColor;
       ctx.beginPath();
-      if (contour.noseShape === 'round') {
+      if (corgi) {
+        ctx.ellipse(0, 0, 6.5, 3.9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.24)';
+        ctx.beginPath();
+        ctx.ellipse(-1.6, -1.25, 2.1, 0.85, -0.13, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (contour.noseShape === 'round') {
         ctx.ellipse(0, 0, 4.3, 3.3, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = 'rgba(255,255,255,0.32)';
@@ -8931,8 +8949,8 @@ export class KuroCatEngine {
     }
 
     // Mouth (supports w / smile / flat / open / blep / none + mouthScale + mouthOffsetY)
-    const mouthBaseY = 16.6 + contour.mouthOffsetY * 7.0;
-    const mScale = contour.mouthScale;
+    const mouthBaseY = 16.6 + contour.mouthOffsetY * 7.0 + (corgi ? 7.0 : 0);
+    const mScale = contour.mouthScale * (corgi ? 1.35 : 1);
     if (s.mouthColor && contour.mouthShape !== 'none' && customMouthOpen < 0.12) {
       ctx.save();
       ctx.globalAlpha = 1 - customMouthOpen / 0.12;
@@ -9039,7 +9057,9 @@ export class KuroCatEngine {
     const eAspect = contour.eyeAspect;
     const eyeXs = [cx - 23.0 * contour.eyeSpacing, cx + 23.0 * contour.eyeSpacing];
     const rx = (14.8 * eScale + this.typingHunch * 1.0) * (1 + curious * 0.06 + scruff * 0.09);
-    const ry = (13.4 * eScale * eAspect - this.typingHunch * 0.5) * (1 + curious * 0.09 + scruff * 0.13);
+    const ry = contour.roundEyes
+      ? rx
+      : (13.4 * eScale * eAspect - this.typingHunch * 0.5) * (1 + curious * 0.09 + scruff * 0.13);
 
     for (let idx = 0; idx < 2; idx++) {
       const side: -1 | 1 = idx === 0 ? -1 : 1;

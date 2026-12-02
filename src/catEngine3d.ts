@@ -46,9 +46,16 @@ const COLLAR_COLORS: Record<Exclude<CollarColorId, 'none'>, string> = {
 
 const EYE_MAX_RX = 0.175;
 const EYE_MAX_RY = 0.160;
+// The curved face stretches the eye vertically from the default desktop view.
+const CORGI_EYE_RY = 0.123;
 const Z_SCALE = 0.82;
 const BODY_H = 1.98;
 const HEAD_CY = 1.56;
+
+function corgiMuzzleDepth(x: number, y: number): number {
+  const radiusSq = (x / 0.37) ** 2 + ((y + 0.083) / 0.21) ** 2;
+  return 0.19 * (1 - smoothstep(0.08, 1, radiusSq));
+}
 
 interface PawTrack3D {
   side: -1 | 1;
@@ -2380,8 +2387,10 @@ export class KuroCatEngine3D {
     this.currentContour = contour;
     this.tailFluffy = Boolean(skin.tailFluffy);
     this.shortTail = skin.shortTail === true;
+    const corgi = skin.id === 'pidun';
 
     const key = [
+      corgi,
       contour.faceShape,
       contour.headWidth.toFixed(3),
       contour.jawSquareness.toFixed(3),
@@ -2407,7 +2416,7 @@ export class KuroCatEngine3D {
     if (key === this.lastContourKey) return;
     this.lastContourKey = key;
 
-    const hw = contour.headWidth;
+    const hw = contour.headWidth * (corgi ? 1.13 : 1);
     const jawSq = contour.jawSquareness;
     const chubby = contour.bodyChubbiness;
     const isFox = contour.faceShape === 'fox';
@@ -2464,7 +2473,8 @@ export class KuroCatEngine3D {
           }
         }
       }
-      bPos.setXYZ(i, x, y, z * Z_SCALE);
+      const muzzleDepth = corgi && z > 0 ? corgiMuzzleDepth(x, y - HEAD_CY) : 0;
+      bPos.setXYZ(i, x, y, z * Z_SCALE + muzzleDepth);
     }
     nextBodyGeo.computeVertexNormals();
     nextBodyGeo.setAttribute('rest', nextBodyGeo.attributes.position.clone());
@@ -2475,6 +2485,7 @@ export class KuroCatEngine3D {
 
     // Update 3D ear geometry & mount offsets so ears sit cleanly on flat/wide/square crowns or fold/droop naturally
     const nextEarGeo = this.buildEarGeometry(contour.earShape);
+    if (corgi) nextEarGeo.scale(1.14, 0.87, 0.94);
     const oldEarGeo = this.earGeo;
     this.earGeo = nextEarGeo;
     this.earMountX =
@@ -2580,16 +2591,23 @@ export class KuroCatEngine3D {
     const NY = -0.042 - contour.noseOffsetY * 0.055;
     this.noseBaseY = NY;
     const oldNoseGeo = this.noseMesh.geometry;
-    this.noseMesh.geometry = this.buildNoseGeometry(contour.noseShape, contour.noseScale);
+    this.noseMesh.geometry = corgi
+      ? new THREE.SphereGeometry(1, 24, 16).scale(
+          0.065 * contour.noseScale,
+          0.039 * contour.noseScale,
+          0.028 * contour.noseScale,
+        )
+      : this.buildNoseGeometry(contour.noseShape, contour.noseScale);
     oldNoseGeo.dispose();
-    this.noseMesh.position.set(0, NY, this.surfaceZ(0, NY) + 0.024);
+    this.noseMesh.position.set(0, NY, this.surfaceZ(0, NY) + (corgi ? 0.015 : 0.024));
 
-    const mouthAnchorY = -0.092 - contour.mouthOffsetY * 0.048;
+    const mouthDrop = corgi ? 0.036 : 0;
+    const mouthAnchorY = -0.092 - contour.mouthOffsetY * 0.048 - mouthDrop;
     const yawnZ = Math.max(this.surfaceZ(0, mouthAnchorY), this.surfaceZ(0, mouthAnchorY - 0.06)) + 0.030;
     this.yawnGroup.position.set(0, mouthAnchorY, yawnZ);
     this.yowlGroup.position.set(0, mouthAnchorY, yawnZ + 0.001);
     this.lickTongueMesh.position.set(0, -0.112, this.surfaceZ(0, -0.112) + 0.032);
-    this.updateMouthTube(contour.mouthShape, contour.mouthScale, NY, contour.mouthOffsetY);
+    this.updateMouthTube(contour.mouthShape, contour.mouthScale * (corgi ? 1.35 : 1), NY - mouthDrop, contour.mouthOffsetY);
 
     const blepY = NY - 0.034 - contour.mouthOffsetY * 0.048;
     this.blepMesh.position.set(0, blepY, this.surfaceZ(0, blepY - 0.02) + 0.022);
@@ -2611,6 +2629,7 @@ export class KuroCatEngine3D {
     const ly = HEAD_CY + y;
     const R = Math.max(0.05, this.radiusAtY(ly));
     const ux = clamp(x / R, -0.985, 0.985);
+    const muzzleDepth = this.currentSkin?.id === 'pidun' ? corgiMuzzleDepth(x, y) : 0;
     const jawSq = this.currentContour.jawSquareness;
     if (jawSq > 0.02) {
       const headMask = smoothstep(1.24, 1.46, ly) * (1 - smoothstep(1.90, 1.97, ly));
@@ -2618,10 +2637,10 @@ export class KuroCatEngine3D {
       if (sq > 0.005) {
         const n = mix(2.0, 4.4, sq);
         const uz = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(ux), n)), 1 / n);
-        return R * Z_SCALE * uz;
+        return R * Z_SCALE * uz + muzzleDepth;
       }
     }
-    return R * Z_SCALE * Math.sqrt(Math.max(0, 1 - ux * ux));
+    return R * Z_SCALE * Math.sqrt(Math.max(0, 1 - ux * ux)) + muzzleDepth;
   }
 
   private makeCurvedFacePatchGeo(
@@ -3122,7 +3141,8 @@ export class KuroCatEngine3D {
     const eAspect = this.currentContour.eyeAspect;
     const pMul = this.currentContour.pupilScale * eScale;
     const irisRx = 0.156 * eScale;
-    const irisRy = Math.max(0.02, 0.136 * eScale * eAspect);
+    const eyeRadiusY = this.currentContour.roundEyes ? CORGI_EYE_RY : 0.136 * eAspect;
+    const irisRy = Math.max(0.02, eyeRadiusY * eScale);
     const pRx = clamp(0.064 * pMul, 0.024, irisRx - 0.018);
     const pRy = clamp(0.094 * pMul * eAspect, 0.032, irisRy - 0.008);
     for (const e of this.eyes) {
@@ -5982,7 +6002,10 @@ export class KuroCatEngine3D {
         const eScale = this.currentContour.eyeScale;
         const eAspect = this.currentContour.eyeAspect;
         const irisRx = 0.156 * eScale * (1 + curious * 0.06 + scruff * 0.09 + dizzy * 0.05);
-        const irisRy = Math.max(0.018, 0.136 * eScale * eAspect * (1 + curious * 0.09 + scruff * 0.13 + dizzy * 0.08) * (1 - lidClose));
+        const eyeRadiusY = this.currentContour.roundEyes ? CORGI_EYE_RY : 0.136 * eAspect;
+        const irisRy = Math.max(0.018,
+          eyeRadiusY * eScale * (1 + curious * 0.09 + scruff * 0.13 + dizzy * 0.08) * (1 - lidClose),
+        );
 
         const boopShrink = 1 - this.boopCrossEye * 0.26;
         const pMul = this.currentContour.pupilScale * eScale;

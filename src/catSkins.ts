@@ -26,6 +26,7 @@ export interface CatContourResolved {
   earSpacing: number;
   earTilt: number;
   eyeSquint: number;
+  roundEyes: boolean;
   eyeScale: number;
   eyeAspect: number;
   eyeSpacing: number;
@@ -242,6 +243,8 @@ export function resolveCatContour(raw?: Partial<CatSkinConfig> | null): CatConto
   const defaultJawSquareness =
     faceShape === 'square' ? 0.88 : faceShape === 'wide' ? 0.36 : 0.0;
 
+  const roundEyes = raw?.id === 'pidun';
+
   return {
     faceShape,
     headWidth: numOr(raw?.headWidth, 0.78, 1.32, defaultHeadWidth),
@@ -251,10 +254,11 @@ export function resolveCatContour(raw?: Partial<CatSkinConfig> | null): CatConto
     earSpacing: numOr(raw?.earSpacing, 0.70, 1.35, 1.0),
     earTilt: numOr(raw?.earTilt, -0.45, 0.65, 0.0),
     eyeSquint: numOr(raw?.eyeSquint, 0.0, 0.75, 0.0),
+    roundEyes,
     eyeScale: numOr(raw?.eyeScale, 0.55, 1.45, 1.0),
     eyeAspect: numOr(raw?.eyeAspect, 0.60, 1.40, 1.0),
     eyeSpacing: numOr(raw?.eyeSpacing, 0.72, 1.35, 1.0),
-    eyeOffsetY: numOr(raw?.eyeOffsetY, -1.0, 1.0, 0.0),
+    eyeOffsetY: clampNum(numOr(raw?.eyeOffsetY, -1.0, 1.0, 0.0) - (roundEyes ? 0.32 : 0), -1.0, 1.0),
     eyeTilt: numOr(raw?.eyeTilt, -0.50, 0.50, 0.0),
     pupilShape,
     pupilScale: numOr(raw?.pupilScale, 0.40, 1.45, 1.0),
