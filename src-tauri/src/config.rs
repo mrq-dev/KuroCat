@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -320,6 +321,102 @@ pub fn normalize_collar_color(raw: &str) -> String {
     }
 }
 
+pub fn default_cat_tag_name_for_locale(cat_id: &str, locale: &str) -> &'static str {
+    let is_zh = locale
+        .trim()
+        .replace('_', "-")
+        .to_ascii_lowercase()
+        .split('-')
+        .next()
+        .is_some_and(|primary| primary == "zh");
+    if is_zh {
+        match cat_id {
+            "black" => "Kuro",
+            "ragdoll" => "朵朵",
+            "orange-tabby" => "大橘",
+            "calico" => "花卷",
+            "tuxedo" => "奥利奥",
+            "siamese" => "煤球",
+            _ => "",
+        }
+    } else {
+        match cat_id {
+            "black" => "Kuro",
+            "ragdoll" => "Latte",
+            "orange-tabby" => "Mango",
+            "calico" => "Mochi",
+            "tuxedo" => "Oreo",
+            "siamese" => "Mocha",
+            _ => "",
+        }
+    }
+}
+
+#[allow(dead_code)]
+pub fn default_cat_tag_name(cat_id: &str) -> &'static str {
+    default_cat_tag_name_for_locale(cat_id, "zh-CN")
+}
+
+pub fn normalize_name_tag_text(raw: &str) -> String {
+    let collapsed = raw
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    collapsed.chars().take(8).collect()
+}
+
+pub fn default_name_tag_material() -> String {
+    "silver".to_string()
+}
+
+pub fn normalize_name_tag_material(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "gold" => "gold".to_string(),
+        "silver" => "silver".to_string(),
+        "rose" => "rose".to_string(),
+        "cobalt" => "cobalt".to_string(),
+        "obsidian" => "obsidian".to_string(),
+        "cream" => "cream".to_string(),
+        "crimson" => "crimson".to_string(),
+        _ => "silver".to_string(),
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CatNameTagEntry {
+    #[serde(default)]
+    pub hidden: bool,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "default_name_tag_material")]
+    pub material: String,
+}
+
+pub fn normalize_cat_name_tags(
+    raw: BTreeMap<String, CatNameTagEntry>,
+) -> BTreeMap<String, CatNameTagEntry> {
+    let mut out = BTreeMap::new();
+    for (k, v) in raw {
+        if out.len() >= 128 {
+            break;
+        }
+        let id = k.trim().to_string();
+        if id.is_empty() || id == "dafeiyu" {
+            continue;
+        }
+        out.insert(
+            id,
+            CatNameTagEntry {
+                hidden: v.hidden,
+                name: normalize_name_tag_text(&v.name),
+                material: normalize_name_tag_material(&v.material),
+            },
+        );
+    }
+    out
+}
+
 pub fn default_headphone_mode() -> String {
     "off".to_string()
 }
@@ -478,6 +575,12 @@ pub fn normalize_tail_key_ids(raw: &[String]) -> Vec<String> {
 pub struct AppSettings {
     pub x: Option<i32>,
     pub y: Option<i32>,
+    #[cfg(any(target_os = "macos", test))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mac_origin_x: Option<f64>,
+    #[cfg(any(target_os = "macos", test))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mac_origin_y: Option<f64>,
     #[cfg(target_os = "macos")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_id: Option<String>,
@@ -550,6 +653,8 @@ pub struct AppSettings {
     pub render_mode: String,
     #[serde(default = "default_collar_color")]
     pub collar_color: String,
+    #[serde(default)]
+    pub cat_name_tags: BTreeMap<String, CatNameTagEntry>,
     #[serde(default = "default_headphone_mode")]
     pub headphone_mode: String,
     #[serde(default = "default_tablet_mode")]
@@ -573,6 +678,10 @@ impl Default for AppSettings {
         Self {
             x: None,
             y: None,
+            #[cfg(any(target_os = "macos", test))]
+            mac_origin_x: None,
+            #[cfg(any(target_os = "macos", test))]
+            mac_origin_y: None,
             #[cfg(target_os = "macos")]
             display_id: None,
             #[cfg(windows)]
@@ -613,6 +722,7 @@ impl Default for AppSettings {
             live_hide_pet: false,
             render_mode: default_render_mode(),
             collar_color: default_collar_color(),
+            cat_name_tags: BTreeMap::new(),
             headphone_mode: default_headphone_mode(),
             tablet_mode: default_tablet_mode(),
             gamepad_mode: default_gamepad_mode(),
@@ -659,6 +769,15 @@ pub fn load_settings() -> AppSettings {
     let path = config_path();
     if let Ok(content) = fs::read_to_string(&path) {
         if let Ok(mut parsed) = serde_json::from_str::<AppSettings>(&content) {
+            #[cfg(any(target_os = "macos", test))]
+            {
+                if parsed.mac_origin_x.is_some_and(|v| !v.is_finite()) {
+                    parsed.mac_origin_x = None;
+                }
+                if parsed.mac_origin_y.is_some_and(|v| !v.is_finite()) {
+                    parsed.mac_origin_y = None;
+                }
+            }
             parsed.scale = parsed.scale.clamp(0.20, 1.50);
             parsed.opacity = normalize_opacity(parsed.opacity);
             parsed.sound_volume = normalize_sound_volume(parsed.sound_volume);
@@ -668,6 +787,7 @@ pub fn load_settings() -> AppSettings {
             parsed.render_mode = normalize_render_mode(&parsed.render_mode);
             parsed.live_chroma_color = normalize_live_chroma_color(&parsed.live_chroma_color);
             parsed.collar_color = normalize_collar_color(&parsed.collar_color);
+            parsed.cat_name_tags = normalize_cat_name_tags(parsed.cat_name_tags);
             parsed.headphone_mode = normalize_headphone_mode(&parsed.headphone_mode);
             parsed.tablet_mode = normalize_tablet_mode(&parsed.tablet_mode);
             parsed.gamepad_mode = normalize_gamepad_mode(&parsed.gamepad_mode);
@@ -1298,5 +1418,71 @@ mod tests {
         };
         assert_eq!(default_keyboard_layout(), expected);
         assert_eq!(AppSettings::default().keyboard_layout, expected);
+    }
+
+    #[test]
+    fn name_tag_normalizes_and_round_trips() {
+        assert_eq!(default_collar_color(), "none");
+        assert_eq!(default_name_tag_material(), "silver");
+        assert_eq!(default_cat_tag_name("black"), "Kuro");
+        assert_eq!(default_cat_tag_name("ragdoll"), "朵朵");
+        assert_eq!(default_cat_tag_name("orange-tabby"), "大橘");
+        assert_eq!(default_cat_tag_name("calico"), "花卷");
+        assert_eq!(default_cat_tag_name("tuxedo"), "奥利奥");
+        assert_eq!(default_cat_tag_name("siamese"), "煤球");
+        assert_eq!(default_cat_tag_name("dafeiyu"), "");
+        assert_eq!(default_cat_tag_name_for_locale("black", "en-US"), "Kuro");
+        assert_eq!(default_cat_tag_name_for_locale("ragdoll", "en-US"), "Latte");
+        assert_eq!(default_cat_tag_name_for_locale("orange-tabby", "en-US"), "Mango");
+        assert_eq!(default_cat_tag_name_for_locale("calico", "en-US"), "Mochi");
+        assert_eq!(default_cat_tag_name_for_locale("tuxedo", "ja-JP"), "Oreo");
+        assert_eq!(default_cat_tag_name_for_locale("siamese", "de-DE"), "Mocha");
+        assert_eq!(default_cat_tag_name_for_locale("ragdoll", "zh-TW"), "朵朵");
+        assert_eq!(default_cat_tag_name_for_locale("dafeiyu", "en-US"), "");
+        assert_eq!(normalize_name_tag_text("  小煤球  "), "小煤球");
+        assert_eq!(normalize_name_tag_text("  Kuro   Cat  "), "Kuro Cat");
+        assert_eq!(normalize_name_tag_text("一二三四五六七八九十"), "一二三四五六七八");
+        assert_eq!(normalize_name_tag_material(" GOLD "), "gold");
+        assert_eq!(normalize_name_tag_material("crimson"), "crimson");
+        assert_eq!(normalize_name_tag_material("unknown"), "silver");
+
+        let mut s = AppSettings::default();
+        assert_eq!(s.collar_color, "none");
+        assert!(s.cat_name_tags.is_empty());
+        s.cat_name_tags.insert(
+            "black".to_string(),
+            CatNameTagEntry {
+                hidden: true,
+                name: normalize_name_tag_text(" Kuro "),
+                material: normalize_name_tag_material("silver"),
+            },
+        );
+        s.cat_name_tags.insert(
+            "ragdoll".to_string(),
+            CatNameTagEntry {
+                hidden: false,
+                name: normalize_name_tag_text(" 朵朵 "),
+                material: normalize_name_tag_material("rose"),
+            },
+        );
+        s.cat_name_tags.insert(
+            "dafeiyu".to_string(),
+            CatNameTagEntry {
+                hidden: false,
+                name: "ignored".to_string(),
+                material: "gold".to_string(),
+            },
+        );
+        s.cat_name_tags = normalize_cat_name_tags(s.cat_name_tags);
+        assert!(!s.cat_name_tags.contains_key("dafeiyu"));
+        let saved = serde_json::to_value(&s).unwrap();
+        assert_eq!(saved["catNameTags"]["black"]["name"].as_str(), Some("Kuro"));
+        assert_eq!(saved["catNameTags"]["ragdoll"]["material"].as_str(), Some("rose"));
+        let back: AppSettings = serde_json::from_value(saved).unwrap();
+        assert!(back.cat_name_tags["black"].hidden);
+        let legacy: CatNameTagEntry = serde_json::from_str(r#"{"name":"Kuro"}"#).unwrap();
+        assert!(!legacy.hidden);
+        assert_eq!(back.cat_name_tags.get("black").unwrap().name, "Kuro");
+        assert_eq!(back.cat_name_tags.get("ragdoll").unwrap().material, "rose");
     }
 }

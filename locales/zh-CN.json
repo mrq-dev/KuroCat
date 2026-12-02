@@ -60,6 +60,7 @@
     "admin_restart": "以管理员身份重启（捕获游戏键鼠）",
     "admin_ready": "✓ 已管理员运行（游戏键鼠就绪）",
     "mac_input_diag": "输入监控诊断（修复按键无响应）",
+    "wayland_input_hint": "Wayland 全局键鼠授权（复制命令并注销重登）",
     "section_mcp": "AI 与 MCP 扩展",
     "section_obs": "OBS 透明直播源",
     "copy_obs_short": "复制透明源地址",
@@ -174,7 +175,25 @@
     "treat_flavor_tuna": "金枪鱼",
     "treat_flavor_chicken": "鲜鸡肉",
     "treat_flavor_salmon": "三文鱼",
-    "treat_flavor_bonito": "海盐鲣鱼"
+    "treat_flavor_bonito": "海盐鲣鱼",
+    "nametag_short": "小鱼猫牌",
+    "nametag_placeholder": "输入猫咪名字…",
+    "nametag_clear_title": "清除猫牌名字",
+    "nametag_material_short": "鱼牌质感",
+    "pet_hidden_banner": "小猫已隐藏",
+    "pet_paused_banner": "已暂停监听并隐藏",
+    "show_pet_btn": "显示小猫",
+    "resume_pet_btn": "恢复监听",
+    "toggle_pet_visible": "显示桌面小猫",
+    "toggle_pause_guard": "暂停监听并隐藏（防反作弊）",
+    "display_short": "显示屏幕",
+    "display_free": "自由摆放",
+    "display_primary": "主显示器",
+    "display_nth": "显示器 {n}"
+  },
+  "privacy": {
+    "keys_hidden": "🔒 密码输入中 · 已隐藏按键",
+    "keys_hidden_dafeiyu": "🔒 非礼勿视 · 已隐藏按键"
   },
   "breeds": {
     "black": "经典小黑猫",
@@ -200,6 +219,8 @@
     "tail_picker_done": "完成",
     "btn_admin": "管理员重启",
     "game_admin_hint": "游戏以管理员运行，提权后可同步键鼠",
+    "wayland_input_hint": "Wayland 全局键鼠需加入 input 组并重登",
+    "wayland_copy_cmd": "复制命令",
     "treat_hint_track": "移到嘴边按住左键挤肉泥 · 右键/Esc 收起",
     "treat_hint_licking": "抱爪舔舔中 {pct}% 😋",
     "treat_hint_impatient": "💢 快挤呀！按住左键",

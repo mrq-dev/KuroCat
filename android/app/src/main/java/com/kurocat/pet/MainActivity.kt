@@ -2,6 +2,7 @@ package com.kurocat.pet
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -52,6 +53,7 @@ class MainActivity : AppCompatActivity(), KuroPetListener {
     private var previewWebView: WebView? = null
     private var previewReady = false
     private var previewTreatActive = false
+    private var treatSessionId = 0
 
     private lateinit var previewBadge: TextView
     private lateinit var overlayStatusBadge: TextView
@@ -73,6 +75,10 @@ class MainActivity : AppCompatActivity(), KuroPetListener {
     private lateinit var swHeadphones: SwitchCompat
     private lateinit var swTablet: SwitchCompat
     private lateinit var swFpsEco: SwitchCompat
+    private lateinit var collarLabelView: TextView
+    private lateinit var collarRowView: LinearLayout
+    private lateinit var nameTagContainer: LinearLayout
+    private lateinit var swNameTag: SwitchCompat
 
     private val skinButtons = mutableMapOf<String, TextView>()
     private val langButtons = mutableMapOf<String, TextView>()
@@ -124,11 +130,26 @@ class MainActivity : AppCompatActivity(), KuroPetListener {
 
     override fun onPause() {
         KuroEventBus.postMainActivityResumedChanged(false)
-        if (previewTreatActive) {
-            stopPreviewTreat()
-        }
+        stopPreviewTreat()
         previewWebView?.onPause()
         super.onPause()
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) {
+            evalPreviewJs("window.KuroAndroid && window.KuroAndroid.onTrimMemory(true);")
+        }
+        super.onStop()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (!previewReady) return
+        val severe = level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        if (severe || level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) {
+            evalPreviewJs("window.KuroAndroid && window.KuroAndroid.onTrimMemory($severe);")
+        }
     }
 
     override fun onDestroy() {
@@ -251,20 +272,31 @@ class MainActivity : AppCompatActivity(), KuroPetListener {
         return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
     }
 
+    private fun isPreviewPrivacyActive(): Boolean =
+        (inAppPrivacyActive || KuroEventBus.privacyActive.get()) &&
+            KuroPrefs.isPrivacyGuardEnabled(this)
+
     private fun startPreviewTreat() {
         if (KuroPrefs.getBreed(this) == "dafeiyu") {
+            if (previewTreatActive) stopPreviewTreat()
             Toast.makeText(this, t("toast_treat_dafeiyu"), Toast.LENGTH_SHORT).show()
             return
         }
+        if (isPreviewPrivacyActive()) {
+            if (previewTreatActive) stopPreviewTreat()
+            return
+        }
+        treatSessionId += 1
         previewTreatActive = true
-        val flavor = JSONObject.quote(KuroPrefs.getTreatFlavor(this))
-        evalPreviewJs("window.KuroAndroid && window.KuroAndroid.startTreat($flavor);")
         refreshTreatUi()
+        val flavor = JSONObject.quote(KuroPrefs.getTreatFlavor(this))
+        evalPreviewJs("window.KuroAndroid && window.KuroAndroid.startTreat($flavor, $treatSessionId);")
     }
 
     private fun stopPreviewTreat() {
+        treatSessionId += 1
         previewTreatActive = false
-        evalPreviewJs("window.KuroAndroid && window.KuroAndroid.stopTreat();")
+        evalPreviewJs("window.KuroAndroid && window.KuroAndroid.stopTreat($treatSessionId);")
         refreshTreatUi()
     }
 
@@ -403,6 +435,33 @@ class MainActivity : AppCompatActivity(), KuroPetListener {
                             refreshTreatUi()
                         }
                     }
+
+                    @JavascriptInterface
+                    fun onTreatEndedWithSession(sessionId: Int) {
+                        runOnUiThread {
+                            if (sessionId != treatSessionId) return@runOnUiThread
+                            previewTreatActive = false
+                            refreshTreatUi()
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun onTreatSyncActive(active: Boolean, sessionId: Int) {
+                        runOnUiThread {
+                            if (sessionId != treatSessionId) return@runOnUiThread
+                            if (previewTreatActive != active) {
+                                previewTreatActive = active
+                                refreshTreatUi()
+                            }
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun onMemoryTrimHint() {
+                        runOnUiThread {
+                            previewWebView?.clearCache(false)
+                        }
+                    }
                 }, "KuroAndroidHost")
                 webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(
@@ -414,87 +473,64 @@ class MainActivity : AppCompatActivity(), KuroPetListener {
                         previewReady = true
                         loadingLabel.visibility = View.GONE
                         syncPreviewJs()
+                        if (previewTreatActive) {
+                            val flavor = JSONObject.quote(KuroPrefs.getTreatFlavor(this@MainActivity))
+                            evalPreviewJs("window.KuroAndroid && window.KuroAndroid.startTreat($flavor, $treatSessionId);")
+                        }
                     }
                 }
                 loadUrl("https://appassets.androidplatform.net/assets/web/android-web.html")
                 setOnTouchListener { v, ev ->
                     val w = v.width.coerceAtLeast(1).toFloat()
                     val h = v.height.coerceAtLeast(1).toFloat()
-                    val nx = (ev.x / w).coerceIn(0f, 1f)
-                    val ny = (ev.y / h).coerceIn(0f, 1f)
-                    if (previewTreatActive) {
-                        when (ev.actionMasked) {
-                            MotionEvent.ACTION_DOWN -> {
-                                KuroEventBus.markPetTouchDown()
-                                v.parent?.requestDisallowInterceptTouchEvent(true)
-                                evalPreviewJs("window.KuroAndroid && window.KuroAndroid.setTreatPointer($nx, $ny, true);")
-                                true
-                            }
-                            MotionEvent.ACTION_MOVE -> {
-                                val now = System.currentTimeMillis()
-                                if (now - lastMoveJsAt >= 24L) {
-                                    lastMoveJsAt = now
-                                    evalPreviewJs("window.KuroAndroid && window.KuroAndroid.setTreatPointer($nx, $ny, true);")
-                                }
-                                true
-                            }
-                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                                v.parent?.requestDisallowInterceptTouchEvent(false)
-                                evalPreviewJs("window.KuroAndroid && window.KuroAndroid.setTreatPointer($nx, $ny, false);")
-                                true
-                            }
-                            else -> false
+                    val nx = (if (ev.x.isFinite()) ev.x / w else 0.5f).coerceIn(0f, 1f)
+                    val ny = (if (ev.y.isFinite()) ev.y / h else 0.5f).coerceIn(0f, 1f)
+                    when (ev.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            KuroEventBus.markPetTouchDown()
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                            downX = ev.x
+                            downY = ev.y
+                            downAt = System.currentTimeMillis()
+                            rubbing = false
+                            lastMoveJsAt = 0L
+                            evalPreviewJs("window.KuroAndroid && window.KuroAndroid.onPreviewTouch('down', $nx, $ny, false, false);")
+                            true
                         }
-                    } else {
-                        when (ev.actionMasked) {
-                            MotionEvent.ACTION_DOWN -> {
-                                KuroEventBus.markPetTouchDown()
-                                v.parent?.requestDisallowInterceptTouchEvent(true)
-                                downX = ev.x
-                                downY = ev.y
-                                downAt = System.currentTimeMillis()
-                                rubbing = false
-                                lastMoveJsAt = 0L
-                                true
-                            }
-                            MotionEvent.ACTION_MOVE -> {
-                                val dx = ev.x - downX
-                                val dy = ev.y - downY
-                                if (!rubbing && (dx * dx + dy * dy) >= rubSlopSq) {
-                                    rubbing = true
-                                }
-                                if (rubbing) {
-                                    val now = System.currentTimeMillis()
-                                    if (now - lastMoveJsAt >= 30L) {
-                                        lastMoveJsAt = now
-                                        evalPreviewJs("window.KuroAndroid && window.KuroAndroid.petMove($nx, $ny, true);")
-                                    }
-                                }
-                                true
-                            }
-                            MotionEvent.ACTION_UP -> {
-                                v.parent?.requestDisallowInterceptTouchEvent(false)
-                                if (rubbing) {
-                                    rubbing = false
-                                    evalPreviewJs("window.KuroAndroid && window.KuroAndroid.petMove(-1, -1, false);")
-                                } else {
-                                    val dt = System.currentTimeMillis() - downAt
-                                    if (dt < 450L) {
-                                        evalPreviewJs("window.KuroAndroid && window.KuroAndroid.tapAt($nx, $ny);")
-                                    }
-                                }
-                                true
-                            }
-                            MotionEvent.ACTION_CANCEL -> {
-                                v.parent?.requestDisallowInterceptTouchEvent(false)
-                                if (rubbing) {
-                                    rubbing = false
-                                    evalPreviewJs("window.KuroAndroid && window.KuroAndroid.petMove(-1, -1, false);")
-                                }
-                                true
-                            }
-                            else -> false
+                        MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                            true
                         }
+                        MotionEvent.ACTION_MOVE -> {
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                            val dx = ev.x - downX
+                            val dy = ev.y - downY
+                            if (!rubbing && (dx * dx + dy * dy) >= rubSlopSq) {
+                                rubbing = true
+                            }
+                            val now = System.currentTimeMillis()
+                            if (now - lastMoveJsAt >= 16L) {
+                                lastMoveJsAt = now
+                                evalPreviewJs("window.KuroAndroid && window.KuroAndroid.onPreviewTouch('move', $nx, $ny, $rubbing, false);")
+                            }
+                            true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            v.parent?.requestDisallowInterceptTouchEvent(false)
+                            val wasRubbing = rubbing
+                            rubbing = false
+                            val isTap = !wasRubbing && (System.currentTimeMillis() - downAt) < 450L
+                            evalPreviewJs("window.KuroAndroid && window.KuroAndroid.onPreviewTouch('up', $nx, $ny, $wasRubbing, $isTap);")
+                            true
+                        }
+                        MotionEvent.ACTION_CANCEL -> {
+                            v.parent?.requestDisallowInterceptTouchEvent(false)
+                            val wasRubbing = rubbing
+                            rubbing = false
+                            evalPreviewJs("window.KuroAndroid && window.KuroAndroid.onPreviewTouch('cancel', $nx, $ny, $wasRubbing, false);")
+                            true
+                        }
+                        else -> false
                     }
                 }
             }
@@ -624,7 +660,7 @@ class MainActivity : AppCompatActivity(), KuroPetListener {
         renderRow.addView(btnRender2d)
         skinCard.addView(renderRow)
 
-        addSubLabel(skinCard, t("label_collar"))
+        collarLabelView = addSubLabel(skinCard, t("label_collar"))
         val collarRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -647,10 +683,29 @@ class MainActivity : AppCompatActivity(), KuroPetListener {
             collarButtons[id] = b
             collarRow.addView(b)
         }
+        collarRowView = collarRow
         skinCard.addView(collarRow)
 
+        nameTagContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        swNameTag = addSwitchRow(
+            nameTagContainer,
+            t("sw_nametag_title"),
+            t("sw_nametag_desc")
+        ) { checked ->
+            val curBreed = KuroPrefs.getBreed(this)
+            KuroPrefs.setNameTagHidden(this, curBreed, !checked)
+            KuroEventBus.postSettingsChanged()
+        }
+        skinCard.addView(nameTagContainer)
+
         addSubLabel(skinCard, t("label_treat"))
-        val treatRow = LinearLayout(this).apply {
+        val treatFlavorRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -661,34 +716,32 @@ class MainActivity : AppCompatActivity(), KuroPetListener {
         listOf(
             "tuna" to t("treat_tuna"),
             "salmon" to t("treat_salmon"),
-            "chicken" to t("treat_chicken")
+            "chicken" to t("treat_chicken"),
+            "bonito" to t("treat_bonito")
         ).forEach { (flavor, label) ->
             val b = makeSegButton(label) {
                 KuroPrefs.setTreatFlavor(this, flavor)
-                if (previewTreatActive) {
-                    startPreviewTreat()
-                }
                 refreshAllUi()
             }
             treatFlavorButtons[flavor] = b
-            treatRow.addView(b)
+            treatFlavorRow.addView(b)
         }
+        skinCard.addView(treatFlavorRow)
         btnTreatToggle = TextView(this).apply {
             text = t("btn_feed_start")
             gravity = Gravity.CENTER
-            textSize = 12.5f
+            textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(11), dp(9), dp(11), dp(9))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { leftMargin = dp(6) }
+            ).apply { topMargin = dp(8) }
             setOnClickListener {
                 if (previewTreatActive) stopPreviewTreat() else startPreviewTreat()
             }
         }
-        treatRow.addView(btnTreatToggle)
-        skinCard.addView(treatRow)
+        skinCard.addView(btnTreatToggle)
 
         // Keyboard Layout & Scale Card
         val styleCard = makeCard(root, t("card_style"))
@@ -1152,8 +1205,8 @@ class MainActivity : AppCompatActivity(), KuroPetListener {
         return scroll
     }
 
-    private fun addSubLabel(parent: LinearLayout, label: String, topMarginDp: Int = 14) {
-        parent.addView(TextView(this).apply {
+    private fun addSubLabel(parent: LinearLayout, label: String, topMarginDp: Int = 14): TextView {
+        val tv = TextView(this).apply {
             text = label
             setTextColor(0xFFE6ECF7.toInt())
             textSize = 13.5f
@@ -1161,7 +1214,9 @@ class MainActivity : AppCompatActivity(), KuroPetListener {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(topMarginDp) }
-        })
+        }
+        parent.addView(tv)
+        return tv
     }
 
     private fun makeCard(parent: LinearLayout, title: String): LinearLayout {
@@ -1380,6 +1435,9 @@ class MainActivity : AppCompatActivity(), KuroPetListener {
             }
 
             val curBreed = KuroPrefs.getBreed(this)
+            if (curBreed == "dafeiyu" && previewTreatActive) {
+                stopPreviewTreat()
+            }
             KuroPrefs.SKINS.forEach { skin ->
                 val tv = skinButtons[skin.id] ?: return@forEach
                 if (skin.id == curBreed) {
@@ -1397,7 +1455,15 @@ class MainActivity : AppCompatActivity(), KuroPetListener {
             styleSeg(btnRender2d, curRender == "2d")
 
             val curCollar = KuroPrefs.getCollarColor(this)
+            val collarAllowed = curBreed != "dafeiyu"
+            collarLabelView.visibility = if (collarAllowed) View.VISIBLE else View.GONE
+            collarRowView.visibility = if (collarAllowed) View.VISIBLE else View.GONE
             collarButtons.forEach { (id, tv) -> styleSeg(tv, id == curCollar) }
+            nameTagContainer.visibility = if (collarAllowed && curCollar != "none") View.VISIBLE else View.GONE
+            val showNameTag = !KuroPrefs.isNameTagHidden(this, curBreed)
+            if (swNameTag.isChecked != showNameTag) {
+                swNameTag.isChecked = showNameTag
+            }
 
             val curTreat = KuroPrefs.getTreatFlavor(this)
             treatFlavorButtons.forEach { (flavor, tv) -> styleSeg(tv, flavor == curTreat) }
@@ -1529,6 +1595,9 @@ class MainActivity : AppCompatActivity(), KuroPetListener {
 
     override fun onPrivacyChanged(active: Boolean) {
         val effective = active && KuroPrefs.isPrivacyGuardEnabled(this)
+        if (effective && previewTreatActive) {
+            stopPreviewTreat()
+        }
         evalPreviewJs("window.KuroAndroid && window.KuroAndroid.setPrivacyMode($effective);")
     }
 

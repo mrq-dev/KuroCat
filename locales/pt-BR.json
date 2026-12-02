@@ -60,6 +60,7 @@
     "admin_restart": "Reiniciar como administrador (Jogos)",
     "admin_ready": "✓ Executando como administrador",
     "mac_input_diag": "Diagnóstico de monitoramento de entrada",
+    "wayland_input_hint": "Entrada global Wayland (copiar comando e refazer login)",
     "section_mcp": "Servidor IA e MCP",
     "section_obs": "Fonte OBS",
     "copy_obs_short": "Copiar URL da fonte",
@@ -174,7 +175,25 @@
     "treat_flavor_tuna": "Atum",
     "treat_flavor_chicken": "Frango",
     "treat_flavor_salmon": "Salmão",
-    "treat_flavor_bonito": "Bonito"
+    "treat_flavor_bonito": "Bonito",
+    "nametag_short": "Placa Peixe",
+    "nametag_placeholder": "Nome do gato…",
+    "nametag_clear_title": "Limpar nome",
+    "nametag_material_short": "Acabamento",
+    "pet_hidden_banner": "Gato oculto",
+    "pet_paused_banner": "Captura pausada e oculta",
+    "show_pet_btn": "Mostrar",
+    "resume_pet_btn": "Retomar",
+    "toggle_pet_visible": "Mostrar gato na área de trabalho",
+    "toggle_pause_guard": "Pausar captura e ocultar",
+    "display_short": "Monitor",
+    "display_free": "Posição livre",
+    "display_primary": "Principal",
+    "display_nth": "Monitor {n}"
+  },
+  "privacy": {
+    "keys_hidden": "🔒 Senha · teclas ocultas",
+    "keys_hidden_dafeiyu": "🔒 Não vejo nada · teclas ocultas"
   },
   "breeds": {
     "black": "Gato Preto",
@@ -200,6 +219,8 @@
     "tail_picker_done": "Concluir",
     "btn_admin": "Modo Admin",
     "game_admin_hint": "Jogo em modo admin · eleve para sincronizar teclas",
+    "wayland_input_hint": "No Wayland, adicione o usuário ao grupo input e faça login novamente",
+    "wayland_copy_cmd": "Copiar cmd",
     "treat_hint_track": "Segure o clique perto da boca · Botão dir./Esc sair",
     "treat_hint_licking": "Lambendo feliz {pct}% 😋",
     "treat_hint_impatient": "💢 Aperte logo! Segure o clique esquerdo",
