@@ -5,7 +5,7 @@ import {
   type CatEarShape,
   type CatSkinConfig,
 } from './catSkins';
-import type { KeyboardLayoutId, KeySpec } from './keyboardLayout';
+import { formatBubbleForVk, type KeyboardLayoutId, type KeySpec } from './keyboardLayout';
 import type { PadPoint } from './trackpad';
 import type { CatHitZone, PeekEdge } from './catEngine';
 import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './tailKeyTypes';
@@ -16,6 +16,8 @@ import { castContact, isCastSkin } from './handoverLite/cast';
 import siameseYowl from './handoverLite/yowl.json';
 import { HandoverStage, type HandoverStageHost } from './handoverStage';
 import { TREAT_FLAVORS, type TreatFlavor, type TreatPhase, type TreatStatusSnapshot } from './treatTypes';
+import { computeAnchoredScreenGaze, type ScreenGazeAnchorPoint } from './obsEyeAnchor';
+import { buildRoyalCrown3D, WEARABLE_CROWN_CALIBRATION } from './fishingCatches3d';
 import {
   FurShaderSystem,
   resolveFurPalette3D,
@@ -477,6 +479,7 @@ function makeBlushTexture(): THREE.CanvasTexture {
  */
 function createEyeShaderMaterial(side: -1 | 1): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
+    extensions: { derivatives: true } as unknown as THREE.ShaderMaterialParameters['extensions'],
     uniforms: {
       uSide: { value: side },
       uScale: { value: new THREE.Vector2(0.156 / EYE_MAX_RX, 0.136 / EYE_MAX_RY) },
@@ -512,6 +515,11 @@ function createEyeShaderMaterial(side: -1 | 1): THREE.ShaderMaterial {
       }
     `,
     fragmentShader: `
+      #if __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
+        #define EYE_FWIDTH(x) fwidth(x)
+      #else
+        #define EYE_FWIDTH(x) 0.026
+      #endif
       uniform float uSide;
       uniform vec2 uScale;
       uniform float uTilt;
@@ -540,7 +548,7 @@ function createEyeShaderMaterial(side: -1 | 1): THREE.ShaderMaterial {
         vec2 p = rotEye / max(uScale, vec2(0.05));
 
         float r = length(p);
-        float aa = max(fwidth(r), 0.016);
+        float aa = max(EYE_FWIDTH(r), 0.016);
         float outerMask = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
         if (outerMask < 0.004) discard;
 
@@ -582,13 +590,13 @@ function createEyeShaderMaterial(side: -1 | 1): THREE.ShaderMaterial {
         } else {
           pr = length(pd);
         }
-        float paa = max(fwidth(pr), 0.032);
+        float paa = max(EYE_FWIDTH(pr), 0.032);
         float pupilMask = (1.0 - smoothstep(1.0 - paa, 1.0 + paa, pr)) * (1.0 - smoothstep(0.90, 0.96, r));
         col = mix(col, uPupilCol, pupilMask);
 
         if (uPupilShape > 3.5) {
           // Sparkling 4-point star highlight inside pupil
-          vec2 sp = abs(pd) * 1.18;
+          vec2 sp = max(abs(pd) * 1.18, vec2(1e-4));
           float starR = pow(pow(sp.x, 0.52) + pow(sp.y, 0.52), 1.92);
           float starMask = (1.0 - smoothstep(0.68, 0.84, starR)) * pupilMask;
           col = mix(col, vec3(1.0), starMask * 0.92);
@@ -623,7 +631,7 @@ function createEyeShaderMaterial(side: -1 | 1): THREE.ShaderMaterial {
           float ang = atan(p.y, p.x);
           float spiralCoord = r * turns + (uSide * ang - uDizzyPhase) / 6.2831853;
           float dArm = abs(fract(spiralCoord + 0.5) - 0.5);
-          float fw = max(fwidth(r) * turns, 0.045);
+          float fw = max(EYE_FWIDTH(r) * turns, 0.045);
           float armW = mix(0.24, 0.19, r);
           float armMask = 1.0 - smoothstep(armW - fw, armW + fw, dArm);
           float centerDot = 1.0 - smoothstep(0.06, 0.12, r);
@@ -778,108 +786,284 @@ function buildTreatPouchTexture(flavor: TreatFlavor): THREE.CanvasTexture {
   c.height = H;
   const g = c.getContext('2d')!;
 
-  // Remember: CylinderGeometry rotated Y(PI) then Z(-PI/2) puts:
+  // CylinderGeometry rotated Y(PI) then Z(-PI/2) puts:
   //   u = 0.50 (x = 256) facing straight at camera (+Z),
-  //   u = 0.25 (x = 128) = top heat-seal edge, u = 0.75 (x = 384) = bottom heat-seal edge.
-  //   With CanvasTexture flipY = true: y = H (bottom of canvas) = nozzle end (x=0), y = 0 (top) = tail end (x=1)!
-  // Base warm matte pearl-ivory foil background
+  //   y = H (bottom of canvas) = nozzle end (x=0), y = 0 (top) = tail end (x=1).
+  // 1) Creamy pearl-ivory gourmet top foil base
   g.fillStyle = spec.pouchBase;
   g.fillRect(0, 0, W, H);
 
-  // Soft gourmet lower-pouch color band (tail half: y = 0 .. 255) with refined satin gradient
-  const tailGrad = g.createLinearGradient(0, 0, 0, 265);
+  // 2) Rich vibrant flavor-color lower panel (y = 0 .. 264) with satin sheen + playful subtle stripes
+  const tailGrad = g.createLinearGradient(0, 0, 0, 268);
   tailGrad.addColorStop(0.0, spec.tubeDark);
-  tailGrad.addColorStop(0.32, spec.tubePrimary);
-  tailGrad.addColorStop(0.92, spec.tubePrimary);
+  tailGrad.addColorStop(0.28, spec.tubePrimary);
+  tailGrad.addColorStop(0.88, spec.tubePrimary);
   tailGrad.addColorStop(1.0, spec.tubeLight);
   g.fillStyle = tailGrad;
-  g.fillRect(0, 0, W, 252);
+  g.fillRect(0, 0, W, 262);
 
-  // Subtle pastel flavor tint band near the torn nozzle collar (y = 448..512)
+  // Subtle decorative diagonal gourmet foil stripes on the colored lower panel
+  g.save();
+  g.beginPath();
+  g.rect(0, 0, W, 262);
+  g.clip();
+  g.fillStyle = 'rgba(255, 255, 255, 0.08)';
+  for (let i = -H; i < W + H; i += 34) {
+    g.beginPath();
+    g.moveTo(i, 0);
+    g.lineTo(i + 14, 0);
+    g.lineTo(i - 100, 262);
+    g.lineTo(i - 114, 262);
+    g.closePath();
+    g.fill();
+  }
+  g.restore();
+
+  // 3) Appetizing colored nozzle collar band (y = 446..512)
   const tipGrad = g.createLinearGradient(0, 444, 0, 512);
   tipGrad.addColorStop(0.0, spec.pouchBase);
-  tipGrad.addColorStop(0.38, spec.tubeLight);
+  tipGrad.addColorStop(0.36, spec.tubeLight);
   tipGrad.addColorStop(1.0, spec.tubePrimary);
   g.fillStyle = tipGrad;
   g.fillRect(0, 444, W, 68);
 
-  // Brushed champagne-gold gourmet divider pinstripes
+  // 4) Brushed champagne-gold divider trims
   g.fillStyle = spec.stripeColor;
-  g.fillRect(0, 250, W, 9);
-  g.fillStyle = 'rgba(255, 250, 236, 0.75)';
-  g.fillRect(0, 259, W, 3);
+  g.fillRect(0, 258, W, 11);
+  g.fillStyle = 'rgba(255, 252, 240, 0.85)';
+  g.fillRect(0, 269, W, 3);
   g.fillStyle = spec.stripeColor;
-  g.fillRect(0, 441, W, 6);
+  g.fillRect(0, 441, W, 7);
 
-  // Delicate matte-satin foil diagonal reflection bands across the pouch
+  // 5) Satin foil specular highlight band across width
   const sheen = g.createLinearGradient(0, 0, W, 0);
   sheen.addColorStop(0.0, 'rgba(255,255,255,0)');
-  sheen.addColorStop(0.36, 'rgba(255,255,255,0.16)');
-  sheen.addColorStop(0.45, 'rgba(255,255,255,0.03)');
-  sheen.addColorStop(0.62, 'rgba(0,0,0,0.06)');
+  sheen.addColorStop(0.35, 'rgba(255,255,255,0.20)');
+  sheen.addColorStop(0.46, 'rgba(255,255,255,0.03)');
+  sheen.addColorStop(0.64, 'rgba(0,0,0,0.07)');
   sheen.addColorStop(1.0, 'rgba(255,255,255,0)');
   g.fillStyle = sheen;
   g.fillRect(0, 0, W, H);
 
-  // Front label graphics centered around u = 0.50 (+Z camera-facing center)
-  // Note: with CylinderGeometry rotated Y(PI) then Z(-PI/2):
-  //   -canvasY (v: 0->1) points along +X (nozzle -> tail = left-to-right),
-  //   +canvasX (u: 0.25->0.75) points along -Y (top edge -> bottom edge = top-to-bottom),
-  //   so rotating by -PI/2 aligns local +X rightwards and local +Y downwards upright!
+  const drawPill = (rx: number, ry: number, rw: number, rh: number, rr: number) => {
+    g.beginPath();
+    g.moveTo(rx + rr, ry);
+    g.arcTo(rx + rw, ry, rx + rw, ry + rh, rr);
+    g.arcTo(rx + rw, ry + rh, rx, ry + rh, rr);
+    g.arcTo(rx, ry + rh, rx, ry, rr);
+    g.arcTo(rx, ry, rx + rw, ry, rr);
+    g.closePath();
+  };
+
+  // 6) Front showcase graphics centered at u = 0.50 (+Z camera-facing center)
   const drawFaceLabel = (cx: number) => {
+    // Upper ivory half: bold Japanese gourmet flavor pill + English tag
     g.save();
-    g.translate(cx, 348);
+    g.translate(cx, 356);
     g.rotate(-Math.PI * 0.5);
 
-    // Cute minimal Japanese Churu-style flavor pill on the creamy ivory half
-    // Use arcTo instead of CanvasRenderingContext2D.roundRect for Safari < 16 / WebKitGTK 2.28-2.36 compatibility.
     g.fillStyle = spec.tubePrimary;
-    g.beginPath();
-    {
-      const rx = -64, ry = -26, rw = 128, rh = 36, rr = 18;
-      g.moveTo(rx + rr, ry);
-      g.arcTo(rx + rw, ry, rx + rw, ry + rh, rr);
-      g.arcTo(rx + rw, ry + rh, rx, ry + rh, rr);
-      g.arcTo(rx, ry + rh, rx, ry, rr);
-      g.arcTo(rx, ry, rx + rw, ry, rr);
-      g.closePath();
-    }
+    drawPill(-68, -28, 136, 40, 20);
     g.fill();
+    g.strokeStyle = spec.stripeColor;
+    g.lineWidth = 3;
+    g.stroke();
 
-    // Subtle crisp ivory typography inside pill
-    g.fillStyle = '#fffaf2';
-    g.font = '800 22px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+    g.fillStyle = '#fffdf8';
+    g.font = '900 24px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText(spec.shortName, 0, -7);
 
-    // Subtle tiny English subtitle below pill
     g.fillStyle = spec.tubeDark;
-    g.font = '700 13px "Segoe UI", system-ui, sans-serif';
-    g.fillText(spec.labelEn, 0, 24);
+    g.font = '800 13px "Segoe UI", system-ui, sans-serif';
+    g.fillText(`★ ${spec.labelEn} ★`, 0, 27);
     g.restore();
 
-    // Minimal cute fish emblem on the lower muted-color tail section!
+    // Lower vibrant panel: BIG custom illustrated ingredient mascot badge!
     g.save();
-    g.translate(cx, 138);
+    g.translate(cx, 132);
     g.rotate(-Math.PI * 0.5);
-    g.fillStyle = 'rgba(255, 248, 236, 0.86)';
-    // Simple charming stylized fish silhouette
+
+    // Cream circular gourmet emblem medallion with gold rim so logo POPS loudly from any distance!
+    g.fillStyle = 'rgba(255, 250, 240, 0.96)';
     g.beginPath();
-    g.ellipse(-6, 0, 26, 14, 0, 0, Math.PI * 2);
+    g.ellipse(0, 0, 74, 52, 0, 0, Math.PI * 2);
     g.fill();
-    g.beginPath();
-    g.moveTo(16, 0);
-    g.lineTo(32, -13);
-    g.lineTo(29, 0);
-    g.lineTo(32, 13);
-    g.closePath();
-    g.fill();
-    // Tiny eye dot
-    g.fillStyle = spec.tubeDark;
-    g.beginPath();
-    g.arc(-18, -3, 2.8, 0, Math.PI * 2);
-    g.fill();
+    g.strokeStyle = spec.stripeColor;
+    g.lineWidth = 4.5;
+    g.stroke();
+
+    if (flavor === 'chicken') {
+      // HUGE golden crispy roasted Chicken Drumstick emblem!
+      // Ivory bone shaft + twin knuckles on right
+      g.fillStyle = '#f8f3e6';
+      g.strokeStyle = '#92400e';
+      g.lineWidth = 3.5;
+      g.beginPath();
+      drawPill(8, -9, 36, 18, 7);
+      g.fill();
+      g.stroke();
+      for (const ky of [-8, 8]) {
+        g.beginPath();
+        g.arc(44, ky, 9.5, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      }
+      // Plump golden-amber crispy drumstick meat on left
+      const meatGrad = g.createRadialGradient(-22, -10, 6, -14, 0, 42);
+      meatGrad.addColorStop(0, '#fbbf24');
+      meatGrad.addColorStop(0.55, '#d97706');
+      meatGrad.addColorStop(1, '#9a3412');
+      g.fillStyle = meatGrad;
+      g.beginPath();
+      g.moveTo(16, -9);
+      g.bezierCurveTo(6, -34, -46, -36, -50, -2);
+      g.bezierCurveTo(-52, 34, 4, 34, 16, 9);
+      g.closePath();
+      g.fill();
+      g.stroke();
+      // Glossy crispy glaze highlights
+      g.fillStyle = 'rgba(255, 248, 220, 0.72)';
+      g.beginPath();
+      g.ellipse(-22, -13, 14, 5.5, -0.25, 0, Math.PI * 2);
+      g.fill();
+      g.beginPath();
+      g.arc(-4, -14, 3.8, 0, Math.PI * 2);
+      g.fill();
+    } else if (flavor === 'lobster') {
+      // HUGE vibrant King Lobster emblem with twin big red claws & fanned tail!
+      const lobRed = '#e11d48';
+      const lobDark = '#881337';
+      const lobHi = '#fb7185';
+      g.strokeStyle = lobDark;
+      g.lineWidth = 3;
+
+      // Sweeping golden-red antennae
+      g.strokeStyle = '#ea580c';
+      g.lineWidth = 2.6;
+      for (const s of [-1, 1]) {
+        g.beginPath();
+        g.moveTo(-26, s * 6);
+        g.quadraticCurveTo(-48, s * 22, -62, s * 14);
+        g.stroke();
+      }
+
+      // Twin big snapping lobster claws extending left-front!
+      g.strokeStyle = lobDark;
+      g.lineWidth = 2.8;
+      for (const s of [-1, 1]) {
+        g.fillStyle = lobRed;
+        g.beginPath();
+        g.ellipse(-34, s * 24, 18, 11, s * 0.35, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+        // Pincer notch highlight
+        g.fillStyle = '#fff5ec';
+        g.beginPath();
+        g.moveTo(-50, s * 25);
+        g.lineTo(-39, s * 21);
+        g.lineTo(-42, s * 29);
+        g.closePath();
+        g.fill();
+      }
+
+      // 3-blade royal tail fan on right
+      g.fillStyle = '#f97316';
+      for (const dy of [-13, 0, 13]) {
+        g.beginPath();
+        g.ellipse(47, dy, 13, 7, dy * 0.03, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      }
+
+      // Segmented lobster carapace + abdomen
+      g.fillStyle = lobRed;
+      g.beginPath();
+      g.ellipse(-6, 0, 26, 17, 0, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      for (let seg = 0; seg < 3; seg++) {
+        g.fillStyle = seg % 2 === 0 ? '#ef4444' : lobRed;
+        g.beginPath();
+        g.ellipse(16 + seg * 10, 0, 9.5, 13 - seg * 2.1, 0, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      }
+      // Gloss sheen + cute bead eyes
+      g.fillStyle = lobHi;
+      g.beginPath();
+      g.ellipse(-10, -7, 12, 4, -0.15, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#0f172a';
+      for (const s of [-1, 1]) {
+        g.beginPath();
+        g.arc(-28, s * 6, 3.2, 0, Math.PI * 2);
+        g.fill();
+      }
+    } else {
+      // HUGE vibrant leaping Salmon / gourmet fish emblem with rich color marbling!
+      const isSalmon = flavor === 'salmon';
+      const bodyTop = isSalmon ? '#4a7c9b' : spec.tubeDark;
+      const bodyMain = isSalmon ? '#fb7185' : spec.tubePrimary;
+      const bellyCol = isSalmon ? '#fed7aa' : spec.tubeLight;
+
+      // Forked shimmering tail fin on right
+      g.fillStyle = isSalmon ? '#f97316' : spec.tubePrimary;
+      g.strokeStyle = '#1e293b';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(26, 0);
+      g.lineTo(54, -22);
+      g.quadraticCurveTo(44, 0, 54, 22);
+      g.closePath();
+      g.fill();
+      g.stroke();
+
+      // Dorsal & ventral fins
+      g.fillStyle = isSalmon ? '#fb923c' : spec.tubeLight;
+      g.beginPath();
+      g.moveTo(-12, -18);
+      g.quadraticCurveTo(4, -36, 18, -16);
+      g.closePath();
+      g.fill();
+      g.stroke();
+
+      // Main plump fish body with gradient
+      const fg = g.createLinearGradient(0, -24, 0, 24);
+      fg.addColorStop(0, bodyTop);
+      fg.addColorStop(0.45, bodyMain);
+      fg.addColorStop(1, bellyCol);
+      g.fillStyle = fg;
+      g.beginPath();
+      g.ellipse(-8, 0, 42, 22, 0, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+
+      // Crisp creamy white salmon marbling stripes!
+      g.strokeStyle = 'rgba(255, 250, 242, 0.85)';
+      g.lineWidth = 3.2;
+      for (const sx of [-18, -6, 6, 17]) {
+        g.beginPath();
+        g.moveTo(sx - 3, -15);
+        g.quadraticCurveTo(sx + 5, 0, sx - 2, 15);
+        g.stroke();
+      }
+
+      // Cute bright eye + happy mouth line
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.arc(-32, -5, 6.2, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#0f172a';
+      g.beginPath();
+      g.arc(-33.5, -5, 3.4, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.arc(-34.8, -6.5, 1.3, 0, Math.PI * 2);
+      g.fill();
+    }
     g.restore();
   };
   drawFaceLabel(W * 0.5);
@@ -950,6 +1134,142 @@ function buildTreatCrimpTexture(): THREE.CanvasTexture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.needsUpdate = true;
   return tex;
+}
+
+interface WebGLRendererAttempt {
+  api: 'webgl2' | 'webgl1';
+  contextName: 'webgl2' | 'webgl' | 'experimental-webgl';
+  antialias: boolean;
+  attrs: WebGLContextAttributes;
+}
+
+function createResilientWebGLRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
+  // Linux / KylinOS V10 SP1 builds alias `three` -> `three@0.162.0` (the last release with full
+  // WebGL 1.0 support), allowing WebKitGTK 2.28-2.38 and legacy OpenGL drivers to render full 3D.
+  const rev = Number.parseInt(String(THREE.REVISION), 10);
+  const supportsWebGL1 = Number.isFinite(rev) && rev <= 162;
+
+  const attempts: WebGLRendererAttempt[] = [
+    {
+      api: 'webgl2',
+      contextName: 'webgl2',
+      antialias: true,
+      attrs: {
+        alpha: true,
+        antialias: true,
+        depth: true,
+        stencil: false,
+        premultipliedAlpha: true,
+        powerPreference: 'low-power',
+        failIfMajorPerformanceCaveat: false,
+      },
+    },
+    {
+      api: 'webgl2',
+      contextName: 'webgl2',
+      antialias: false,
+      attrs: {
+        alpha: true,
+        antialias: false,
+        depth: true,
+        stencil: false,
+        premultipliedAlpha: true,
+        failIfMajorPerformanceCaveat: false,
+      },
+    },
+    {
+      api: 'webgl2',
+      contextName: 'webgl2',
+      antialias: false,
+      attrs: { alpha: true, antialias: false },
+    },
+  ];
+
+  if (supportsWebGL1) {
+    for (const contextName of ['webgl', 'experimental-webgl'] as const) {
+      attempts.push(
+        {
+          api: 'webgl1',
+          contextName,
+          antialias: true,
+          attrs: {
+            alpha: true,
+            antialias: true,
+            depth: true,
+            stencil: false,
+            premultipliedAlpha: true,
+            failIfMajorPerformanceCaveat: false,
+          },
+        },
+        {
+          api: 'webgl1',
+          contextName,
+          antialias: false,
+          attrs: {
+            alpha: true,
+            antialias: false,
+            depth: true,
+            stencil: false,
+            premultipliedAlpha: true,
+            failIfMajorPerformanceCaveat: false,
+          },
+        },
+        {
+          api: 'webgl1',
+          contextName,
+          antialias: false,
+          attrs: { alpha: true, antialias: false },
+        },
+      );
+    }
+  }
+
+  const errors: string[] = [];
+  for (const attempt of attempts) {
+    let gl: WebGLRenderingContext | WebGL2RenderingContext | null = null;
+    try {
+      gl = canvas.getContext(attempt.contextName, attempt.attrs) as
+        | WebGLRenderingContext
+        | WebGL2RenderingContext
+        | null;
+    } catch (err) {
+      errors.push(`${attempt.contextName}(aa=${attempt.antialias}): ${String(err)}`);
+      continue;
+    }
+    if (!gl || gl.isContextLost()) {
+      errors.push(`${attempt.contextName}(aa=${attempt.antialias}): null`);
+      continue;
+    }
+
+    try {
+      const renderer = new THREE.WebGLRenderer({
+        canvas,
+        context: gl as WebGLRenderingContext,
+        antialias: attempt.antialias,
+        alpha: true,
+        depth: true,
+        stencil: false,
+        premultipliedAlpha: true,
+        powerPreference: 'low-power',
+      });
+      let glVer = 'unknown';
+      let glRen = 'unknown';
+      try {
+        glVer = String(gl.getParameter(gl.VERSION) || 'unknown');
+        glRen = String(gl.getParameter(gl.RENDERER) || 'unknown');
+      } catch {
+        // Ignore restricted GL parameter reads
+      }
+      console.info(
+        `[KuroCat-3D] initialized: api=${attempt.api} aa=${attempt.antialias} rev=${THREE.REVISION} version=${glVer} renderer=${glRen}`,
+      );
+      return renderer;
+    } catch (err) {
+      errors.push(`${attempt.contextName}(aa=${attempt.antialias}) renderer: ${String(err)}`);
+    }
+  }
+
+  throw new Error(`WebGL unavailable (${errors.slice(0, 6).join('; ')})`);
 }
 
 /**
@@ -1229,6 +1549,10 @@ export class KuroCatEngine3D {
   private rafId: number | null = null;
   private idleTimer: number | null = null;
   private isIdlePacing = false;
+  private running = false;
+  private displaySleeping = false;
+  private deepSleepSinceMs = 0;
+  private deepSleepFrozen = false;
   private lastFrameMs = 0;
   private nextActiveFrameMs = 0;
   private directRafMs: number | null = null;
@@ -1243,9 +1567,10 @@ export class KuroCatEngine3D {
   private lastMouseNY = 0.5;
   private hasGlobalScreenCursor = false;
   private eyeGazeMode: 'screen' | 'window' = 'screen';
+  private screenGazeAnchor: ScreenGazeAnchorPoint | null = null;
   private cursorOverCat = false;
-  private lastCursorRelX = 0.5;
-  private lastCursorRelY = 0.5;
+  private lastCursorRelX = 0.49;
+  private lastCursorRelY = 0.37;
   private leftMouseDown = false;
   private rightMouseDown = false;
   private cursorNdc = new THREE.Vector2(0, 0);
@@ -1401,8 +1726,18 @@ export class KuroCatEngine3D {
   private treatNozzleMesh!: THREE.Mesh;
   private treatRolledMesh!: THREE.Mesh;
   private treatPureeMesh!: THREE.Mesh;
+  private treatTailCharmGroup = new THREE.Group();
+  private treatCharmChicken = new THREE.Group();
+  private treatCharmFish = new THREE.Group();
+  private treatCharmLobster = new THREE.Group();
+  private treatLobsterClaws = new THREE.Group();
+  private treatFishDorsal!: THREE.Mesh;
+  private treatFishTailMat!: THREE.ShaderMaterial;
   private treatBodyMat!: THREE.ShaderMaterial;
   private treatPureeMat!: THREE.ShaderMaterial;
+  private externalRenderHook: ((dt: number) => void) | null = null;
+  private crownGroup: THREE.Group | null = null;
+  private crownVisible = false;
   private readonly treatPouchTexCache = new Map<TreatFlavor, THREE.CanvasTexture>();
   private readonly treatPureeTexCache = new Map<TreatFlavor, THREE.CanvasTexture>();
   private treatActive = false;
@@ -1467,14 +1802,7 @@ export class KuroCatEngine3D {
         if (!this.disposed) this.resize();
       });
     }
-    this.renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: true,
-      alpha: true,
-      stencil: false,
-      premultipliedAlpha: true,
-      powerPreference: 'low-power',
-    });
+    this.renderer = createResilientWebGLRenderer(canvas);
     this.renderer.setPixelRatio(Math.min(1.25, window.devicePixelRatio || 1));
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -2792,6 +3120,9 @@ export class KuroCatEngine3D {
       this.renderer.setSize(w, h, false);
     }
     if (g) {
+      // Anchor camera.aspect to the un-expanded base stage before applying setViewOffset so
+      // a prior wide-window resize (e.g. delayed Wayland/KWin shrink, #210) never stretches framing.
+      this.camera.aspect = g.baseWidth / Math.max(1, g.baseHeight);
       // Extend the original frustum beyond the desk. Its original pixels and
       // the camera distance calculated from its aspect keep their placement.
       this.camera.setViewOffset(g.baseWidth, g.baseHeight, -g.offsetX, -g.offsetY, w, h);
@@ -2813,15 +3144,19 @@ export class KuroCatEngine3D {
   }
 
   public start(): void {
-    if (this.disposed || this.rafId !== null || this.idleTimer !== null) return;
+    if (this.disposed) return;
+    this.running = true;
+    if (this.displaySleeping || this.rafId !== null || this.idleTimer !== null) return;
     this.lastFrameMs = performance.now();
     this.nextActiveFrameMs = 0;
     this.directRafMs = null;
     this.isIdlePacing = false;
+    this.deepSleepFrozen = false;
     this.rafId = requestAnimationFrame(this.renderFrame);
   }
 
   public stop(): void {
+    this.running = false;
     // This engine is no longer rendering. A hidden decoder must not keep
     // advancing independently and reveal a stale character when we resume.
     if (this.isHandoverActive()) this.cancelHandover();
@@ -2834,8 +3169,35 @@ export class KuroCatEngine3D {
       this.idleTimer = null;
     }
     this.isIdlePacing = false;
+    this.deepSleepFrozen = false;
     this.nextActiveFrameMs = 0;
     this.directRafMs = null;
+  }
+
+  public setDisplaySleeping(sleeping: boolean): void {
+    const next = Boolean(sleeping);
+    if (this.displaySleeping === next) return;
+    this.displaySleeping = next;
+    if (next) {
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      if (this.idleTimer !== null) {
+        window.clearTimeout(this.idleTimer);
+        this.idleTimer = null;
+      }
+      this.isIdlePacing = false;
+      this.deepSleepFrozen = false;
+      this.nextActiveFrameMs = 0;
+      this.directRafMs = null;
+      this.releaseCachedResources();
+    } else if (this.running && !this.disposed && this.rafId === null && this.idleTimer === null) {
+      this.deepSleepSinceMs = 0;
+      this.deepSleepFrozen = false;
+      this.lastFrameMs = performance.now();
+      this.rafId = requestAnimationFrame(this.renderFrame);
+    }
   }
 
   public setGameActive(active: boolean): void {
@@ -2855,7 +3217,27 @@ export class KuroCatEngine3D {
   }
 
   public setEyeGazeMode(mode: 'screen' | 'window'): void {
-    this.eyeGazeMode = mode === 'window' ? 'window' : 'screen';
+    const next = mode === 'window' ? 'window' : 'screen';
+    if (this.eyeGazeMode !== next) {
+      this.eyeGazeMode = next;
+      this.cursorActiveAt = this.elapsed;
+      this.wakeRendering();
+    }
+  }
+
+  public setScreenGazeAnchor(anchor: ScreenGazeAnchorPoint | null): void {
+    const next = anchor
+      ? {
+          x: clamp(Number.isFinite(anchor.x) ? anchor.x : 0.5, 0, 1),
+          y: clamp(Number.isFinite(anchor.y) ? anchor.y : 0.5, 0, 1),
+        }
+      : null;
+    if (this.screenGazeAnchor?.x === next?.x && this.screenGazeAnchor?.y === next?.y) {
+      return;
+    }
+    this.screenGazeAnchor = next;
+    this.cursorActiveAt = this.elapsed;
+    this.wakeRendering();
   }
 
   public isContextLost(): boolean {
@@ -2877,6 +3259,24 @@ export class KuroCatEngine3D {
       this.treatPouchTexCache.clear();
       for (const tex of this.treatPureeTexCache.values()) disposeCanvasTexture(tex);
       this.treatPureeTexCache.clear();
+    }
+  }
+
+  /**
+   * Flush Three.js internal render lists & cached textures immediately after external
+   * overlays (e.g. DesktopFishingController's 3D sailboat world) are disposed so V8 GC
+   * and Chromium's GPU process reclaim freed buffers promptly.
+   */
+  public onExternalResourcesDisposed(): void {
+    if (this.disposed) return;
+    try {
+      this.renderer.renderLists.dispose();
+    } catch {
+      // ignore on context loss
+    }
+    this.releaseCachedResources();
+    if (!this.displaySleeping && !this.isContextLost()) {
+      this.renderer.render(this.scene, this.camera);
     }
   }
 
@@ -2950,6 +3350,11 @@ export class KuroCatEngine3D {
     const dt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
     this.lastFrameMs = nowMs;
     this.update(dt);
+    this.externalRenderHook?.(dt);
+    if (this.externalRenderHook && !this.privacyMode && !this.treatActive) {
+      this.updateNameTag3D(dt);
+      this.catRoot.updateMatrixWorld(true);
+    }
     this.renderer.render(this.scene, this.camera);
 
     if (this.rafId !== frameId) return;
@@ -2977,6 +3382,7 @@ export class KuroCatEngine3D {
       this.tailRecoil > 0.02 ||
       this.isHandoverActive() ||
       this.treatActive ||
+      Boolean(this.externalRenderHook) ||
       this.treatPopScale > 0.01 ||
       this.treatLickAmt > 0.01 ||
       this.treatBlissAmt > 0.01 ||
@@ -2991,24 +3397,36 @@ export class KuroCatEngine3D {
       Math.abs(this.sOrbitAz.v) > 0.05 ||
       Math.abs(this.sOrbitEl.v) > 0.05;
 
-    // Trigger one-time OS working-set trim & idle popup texture eviction once deeply asleep
+    // Trigger one-time OS working-set trim & progressive deep-sleep hibernation once deeply asleep
+    // (10 FPS -> 4 FPS @ 30s -> 2 FPS @ 5m -> true 0 FPS @ 10m; exact parity with 2D catEngine #161!)
     if (this.sleepAmt > 0.96) {
+      if (this.deepSleepSinceMs === 0) {
+        this.deepSleepSinceMs = nowMs;
+      }
       if (!this.sleepTrimSent) {
         this.sleepTrimSent = true;
-        if (this.popups.length === 0) {
-          evictIdlePopupTextures();
-        }
+        this.releaseCachedResources();
         this.onDeepSleep?.();
       }
     } else if (this.sleepAmt < 0.2) {
       this.sleepTrimSent = false;
+      this.deepSleepSinceMs = 0;
+      this.deepSleepFrozen = false;
+    } else if (this.sleepAmt <= 0.95) {
+      this.deepSleepSinceMs = 0;
+      this.deepSleepFrozen = false;
     }
 
     // Smart adaptive frame pacing:
     // - While active/busy: phase-locked pure VSync rAF (immediately respects 60/30 FPS cap across
     //   60/90/120/144/240 Hz live monitor switches with zero Windows unfocused setTimeout jitter!)
+    // - While a handover is preparing (`pending`): pace the stationary 3D cat at ~15 FPS so
+    //   slow/integrated GPUs (e.g. Loongson / WebKitGTK) devote main-thread & GPU bandwidth to
+    //   asset decoding + stage expansion; `onReady` immediately wakes full-speed playback.
     // - Idle awake: ~18 FPS (55ms); Deep sleep: ~12 FPS (85ms) via low-power timer
-    if (busy) {
+    const handoverPending =
+      this.film !== null && !this.film.visible && this.film.player.state === 'pending';
+    if (busy && !handoverPending) {
       if (gameEcoActive) {
         // Heavy GPU / CAD / game foreground: release VSync rAF between frames so Chromium's
         // compositor & Windows DWM/MPO/VRR stay idle instead of waking at 120-240 Hz over DirectX viewports.
@@ -3037,9 +3455,43 @@ export class KuroCatEngine3D {
     this.nextActiveFrameMs = 0;
     this.directRafMs = null;
     const workMs = performance.now() - workStart;
-    const targetMs = this.sleepAmt > 0.95
-      ? (gameEcoActive ? 110 : 85)
-      : (gameEcoActive ? 75 : 55);
+    const sleepDurMs =
+      this.sleepAmt > 0.96 && this.deepSleepSinceMs > 0
+        ? Math.max(0, nowMs - this.deepSleepSinceMs)
+        : 0;
+
+    // After 10 minutes of uninterrupted deep sleep with no remaining FX/popups, freeze WebGL at
+    // true 0 FPS so Windows/macOS/Linux GPU processes shed swapchain & command-buffer RAM.
+    if (
+      !this.embedded &&
+      !handoverPending &&
+      !this.externalRenderHook &&
+      sleepDurMs >= 600_000 &&
+      this.popups.length === 0 &&
+      this.fxList.length === 0
+    ) {
+      this.rafId = null;
+      this.idleTimer = null;
+      this.isIdlePacing = true;
+      this.deepSleepFrozen = true;
+      this.releaseCachedResources();
+      this.onDeepSleep?.();
+      return;
+    }
+
+    const targetMs = handoverPending
+      ? 66
+      : this.sleepAmt > 0.96
+        ? sleepDurMs >= 300_000
+          ? 500
+          : sleepDurMs >= 30_000
+            ? 250
+            : gameEcoActive
+              ? 110
+              : 100
+        : gameEcoActive
+          ? 75
+          : 55;
     const sleepMs = Math.max(4, Math.round(targetMs - workMs - this.refreshMs * 0.35));
 
     this.rafId = null;
@@ -3047,7 +3499,7 @@ export class KuroCatEngine3D {
     this.idleTimer = window.setTimeout(() => {
       this.idleTimer = null;
       this.isIdlePacing = false;
-      if (this.disposed) return;
+      if (this.disposed || this.displaySleeping || !this.running) return;
       this.rafId = requestAnimationFrame(this.renderFrame);
     }, sleepMs);
   };
@@ -3058,8 +3510,10 @@ export class KuroCatEngine3D {
     this.currentSkin = skin;
     if (skin.id === 'dafeiyu') {
       if (this.treatActive) this.stopTreatMode();
+      if (this.crownGroup) this.crownGroup.visible = false;
       return;
     }
+    if (this.crownGroup) this.crownGroup.visible = this.crownVisible;
     this.applyContourGeometry(skin);
     const p = resolveFurPalette3D(skin, this.renderStyle);
     this.currentPalette = p;
@@ -3384,6 +3838,11 @@ export class KuroCatEngine3D {
             this.onDeepSleep?.();
           }
         },
+        () => {
+          if (!this.disposed) {
+            this.wakeRendering();
+          }
+        },
       );
       if (player.state !== 'failed') {
         this.film = { player, previous: prevSkin, nextSkin, visible: false, yowled: false };
@@ -3669,6 +4128,7 @@ export class KuroCatEngine3D {
   }
 
   public onTrackpad(points: readonly PadPoint[]): void {
+    if (this.externalRenderHook) return;
     if (!this.desk.pad.enabled) return;
     this.desk.setContacts(points);
     if (points.length) {
@@ -4306,11 +4766,12 @@ export class KuroCatEngine3D {
     const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
     this.raycaster.setFromCamera(new THREE.Vector2(nx, ny), this.camera);
 
+    const tailScale = clamp(rect.width / 420, 0.32, 1.35);
     if (
-      this.hitTestTailCurveInClientSpace(this.tailCurve, clientX, clientY, rect, 36, 42) ||
+      this.hitTestTailCurveInClientSpace(this.tailCurve, clientX, clientY, rect, 36 * tailScale, 42 * tailScale) ||
       (this.tailLastPokeCurve &&
         this.elapsed - this.tailLastPokeAt < 3.0 &&
-        this.hitTestTailCurveInClientSpace(this.tailLastPokeCurve, clientX, clientY, rect, 42, 46))
+        this.hitTestTailCurveInClientSpace(this.tailLastPokeCurve, clientX, clientY, rect, 42 * tailScale, 46 * tailScale))
     ) {
       return 'tail';
     }
@@ -4341,6 +4802,7 @@ export class KuroCatEngine3D {
   }
 
   public onCatTapAtClientPoint(clientX: number, clientY: number): CatHitZone {
+    if (this.treatActive || this.externalRenderHook) return null;
     const zone = this.hitTestCatZoneAtClientPoint(clientX, clientY);
     if (!zone || this.privacyMode) return zone;
     this.applyRemoteTap(zone);
@@ -4348,7 +4810,7 @@ export class KuroCatEngine3D {
   }
 
   public applyRemoteTap(zone: PetTapZone): void {
-    if (!zone || this.privacyMode) return;
+    if (!zone || this.privacyMode || this.treatActive || this.externalRenderHook) return;
     if (zone === 'tail') {
       this.triggerTailPokeDemo();
     } else if (zone === 'nose' || zone === 'head' || zone === 'chin') {
@@ -4362,7 +4824,7 @@ export class KuroCatEngine3D {
   }
 
   public applyRemotePet(zone: 'head' | 'chin', petX = 0): void {
-    if (this.privacyMode) return;
+    if (this.privacyMode || this.treatActive || this.externalRenderHook) return;
     if (zone === 'chin') {
       this.chinUntil = Math.max(this.chinUntil, this.elapsed + 0.62);
       this.nextHeartAt = Math.min(this.nextHeartAt, this.elapsed + 0.14);
@@ -4403,6 +4865,7 @@ export class KuroCatEngine3D {
   }
 
   public onKeyDown(vk: number, repeat = false, fromDirectClick = false): void {
+    if (this.externalRenderHook) return;
     if (this.privacyMode) {
       if (!repeat) {
         this.sSquash.kick(0.25);
@@ -4436,8 +4899,9 @@ export class KuroCatEngine3D {
           this.tailKeyMode !== 'off' &&
           (this.desk.isRightEdgeTailKey(k.spec.id) ||
             (this.tailKeyMode === 'smart' && (k.spec.id === 'space' || k.spec.id === 'enter'))));
+    const bubble = formatBubbleForVk(vk, k.spec, this.desk.getLayoutId()) || k.spec.label || k.spec.id;
     if (useTail) {
-      this.triggerTailKey(k.spec.id, k.spec.bubble || k.spec.label || k.spec.id);
+      this.triggerTailKey(k.spec.id, bubble);
       return;
     }
 
@@ -4458,11 +4922,12 @@ export class KuroCatEngine3D {
     this.sPitch.kick(0.75);
     this.nameTag3d.onTypingImpulse(paw.side);
     if (this.showKeyBubbles) {
-      this.spawnKeyPopup(k.spec.id, k.spec.bubble || k.spec.label || k.spec.id, paw.side);
+      this.spawnKeyPopup(k.spec.id, bubble, paw.side);
     }
   }
 
   public onKeyUp(vk: number): void {
+    if (this.externalRenderHook) return;
     const k = this.desk.resolveKey(vk);
     if (!k) return;
     if (this.tailTap.keyId === k.spec.id) {
@@ -4478,6 +4943,7 @@ export class KuroCatEngine3D {
   }
 
   public onGlobalMouseMove(nx: number, ny: number): void {
+    if (this.externalRenderHook) return;
     if (!this.embedded) {
       this.hasGlobalScreenCursor = true;
     }
@@ -4592,6 +5058,8 @@ export class KuroCatEngine3D {
     if (
       overCat &&
       !this.privacyMode &&
+      !this.treatActive &&
+      !this.externalRenderHook &&
       !this.leftMouseDown &&
       !this.rightMouseDown &&
       this.elapsed >= this.boopUntil &&
@@ -4622,6 +5090,7 @@ export class KuroCatEngine3D {
   }
 
   public onMouseDown(btn: string, point?: PadPoint): void {
+    if (this.externalRenderHook) return;
     if (this.desk.pad.enabled) this.desk.pad.press(point);
     this.wake('abrupt');
     this.lastMouse = this.elapsed;
@@ -4633,11 +5102,13 @@ export class KuroCatEngine3D {
   }
 
   public onMouseUp(btn: string): void {
+    if (this.externalRenderHook) return;
     if (btn === 'left') this.leftMouseDown = false;
     if (btn === 'right') this.rightMouseDown = false;
   }
 
   public onMouseWheel(delta = 0): void {
+    if (this.externalRenderHook) return;
     this.wake('abrupt');
     this.lastMouse = this.elapsed;
     this.paws.L.lastActive = this.elapsed;
@@ -4655,6 +5126,8 @@ export class KuroCatEngine3D {
 
     const nx = (clientX - rect.left) / rect.width;
     const ny = (clientY - rect.top) / rect.height;
+    this.lastCursorRelX = nx;
+    this.lastCursorRelY = ny;
     this.cursorNdc.set(nx * 2 - 1, -(ny * 2 - 1));
     this.cursorActiveAt = this.elapsed;
     this.wakeRendering();
@@ -4686,6 +5159,8 @@ export class KuroCatEngine3D {
     if (
       insideCanvas &&
       allowPetting &&
+      !this.treatActive &&
+      !this.externalRenderHook &&
       !this.leftMouseDown &&
       !this.rightMouseDown &&
       !this.isDragging
@@ -4803,6 +5278,59 @@ export class KuroCatEngine3D {
     };
   }
 
+  // ---- External 3D Fishing Mode Hook & Permanent 1% Golden Crown ----
+
+  public setExternalRenderHook(hook: ((dt: number) => void) | null): void {
+    this.externalRenderHook = hook;
+    if (hook) {
+      this.petting = false;
+      this.petUntil = -100;
+      this.chinUntil = -100;
+      this.boopUntil = -100;
+      this.idleAct = null;
+      this.paws.L.down = false;
+      this.paws.L.keyId = null;
+      this.paws.R.down = false;
+      this.paws.R.keyId = null;
+      this.tailTap.down = false;
+      this.tailTap.reach = 0;
+      this.tailTap.keyId = null;
+      this.leftMouseDown = false;
+      this.rightMouseDown = false;
+      this.lastKey = -100;
+      this.lastMouse = -100;
+      this.sShift.x = 0;
+      this.sShift.v = 0;
+      this.sHunch.x = 0;
+      this.sHunch.v = 0;
+      for (const popup of this.popups) {
+        this.scene.remove(popup.sprite);
+        popup.sprite.material.dispose();
+      }
+      this.popups.length = 0;
+      this.resetPetRub();
+      this.wake('gentle');
+      this.wakeRendering();
+    } else {
+      this.wakeRendering();
+    }
+  }
+
+  public setCrownVisible(visible: boolean): void {
+    this.crownVisible = visible;
+    if (visible && !this.crownGroup) {
+      const crown = buildRoyalCrown3D(WEARABLE_CROWN_CALIBRATION.scale);
+      crown.position.set(...WEARABLE_CROWN_CALIBRATION.position);
+      crown.rotation.set(...WEARABLE_CROWN_CALIBRATION.rotation);
+      this.headMount.add(crown);
+      this.crownGroup = crown;
+    }
+    if (this.crownGroup) {
+      this.crownGroup.visible = visible && this.currentSkin?.id !== 'dafeiyu';
+    }
+    this.wakeRendering();
+  }
+
   // ---- Interactive "喂猫条" (Churu Cat Treat) Public API & 3D Prop ----
 
   public startTreatMode(flavor?: TreatFlavor): void {
@@ -4821,6 +5349,11 @@ export class KuroCatEngine3D {
     this.isCross = false;
     this.annoy = 0;
     this.idleAct = null;
+    this.petting = false;
+    this.petUntil = -100;
+    this.chinUntil = -100;
+    this.boopUntil = -100;
+    this.resetPetRub();
     this.treatActive = true;
     this.treatAmount = 1.0;
     this.treatPhase = 'tracking';
@@ -4986,13 +5519,89 @@ export class KuroCatEngine3D {
     this.treatRolledMesh.position.set(0.68, 0, 0);
     this.treatRolledMesh.renderOrder = 31;
 
+    // 3D Sculpted Ingredient Silhouette Charms (Drumstick bone / Forked Salmon tail + dorsal fin / Crimson Lobster tail + twin claws!)
+    const boneMat = createHeadsetMaterial('#faf5e8', 0.28, 0.22, '#ffffff');
+    this.treatFishTailMat = createHeadsetMaterial('#f97316', 0.36, 0.26, '#fed7aa');
+    const lobShellMat = createHeadsetMaterial('#e11d48', 0.42, 0.28, '#fda4af');
+    const lobAccentMat = createHeadsetMaterial('#f97316', 0.36, 0.24, '#fed7aa');
+    for (const m of [boneMat, this.treatFishTailMat, lobShellMat, lobAccentMat]) {
+      m.uniforms.uIs3D.value = is3dVal;
+      this.headsetShaderMats.push(m);
+    }
+
+    // (a) 🍗 Chicken Treat: Cute sculpted ivory drumstick bone handle peeking from rear foil!
+    const boneShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.029, 0.125, 12), boneMat);
+    boneShaft.rotation.z = -Math.PI / 2;
+    boneShaft.position.set(0.055, 0, 0);
+    boneShaft.renderOrder = 31;
+    const boneKnobA = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), boneMat);
+    boneKnobA.position.set(0.118, 0.024, 0);
+    boneKnobA.renderOrder = 31;
+    const boneKnobB = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), boneMat);
+    boneKnobB.position.set(0.118, -0.024, 0);
+    boneKnobB.renderOrder = 31;
+    this.treatCharmChicken.add(boneShaft, boneKnobA, boneKnobB);
+
+    // (b) 🍣 Salmon / Fish Treat: Sculpted forked fish tail fin + sleek dorsal fin so the tube reads as a cute 3D fish!
+    const finGeo = new THREE.ConeGeometry(0.072, 0.165, 10);
+    finGeo.scale(1.0, 1.0, 0.26);
+    const finUp = new THREE.Mesh(finGeo, this.treatFishTailMat);
+    finUp.position.set(0.068, 0.056, 0);
+    finUp.rotation.z = -1.06;
+    finUp.renderOrder = 31;
+    const finDn = new THREE.Mesh(finGeo, this.treatFishTailMat);
+    finDn.position.set(0.068, -0.056, 0);
+    finDn.rotation.z = -2.08;
+    finDn.renderOrder = 31;
+    this.treatCharmFish.add(finUp, finDn);
+
+    const dorsalGeo = new THREE.ConeGeometry(0.052, 0.115, 8);
+    dorsalGeo.scale(1.55, 1.0, 0.24);
+    this.treatFishDorsal = new THREE.Mesh(dorsalGeo, this.treatFishTailMat);
+    this.treatFishDorsal.position.set(0.36, 0.105, 0);
+    this.treatFishDorsal.rotation.z = -0.35;
+    this.treatFishDorsal.renderOrder = 30;
+
+    // (c) 🦞 Lobster Treat: 3-blade sculpted royal lobster tail fan + twin curved mini crimson lobster pincers!
+    for (const [dy, rz, mat] of [
+      [0.056, -1.16, lobShellMat],
+      [0, -Math.PI / 2, lobAccentMat],
+      [-0.056, -1.98, lobShellMat],
+    ] as const) {
+      const blade = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 10), mat);
+      blade.scale.set(1.55, 0.72, 0.28);
+      blade.position.set(0.068, dy, 0);
+      blade.rotation.z = rz + Math.PI / 2;
+      blade.renderOrder = 31;
+      this.treatCharmLobster.add(blade);
+    }
+    for (const sy of [-1, 1]) {
+      const clawBody = new THREE.Mesh(new THREE.SphereGeometry(0.044, 12, 10), lobShellMat);
+      clawBody.scale.set(1.45, 0.76, 0.52);
+      clawBody.position.set(0.115, sy * 0.105, 0.014);
+      clawBody.rotation.z = sy * 0.34;
+      clawBody.renderOrder = 31;
+      const clawThumb = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.055, 8), lobAccentMat);
+      clawThumb.position.set(0.058, sy * 0.088, 0.016);
+      clawThumb.rotation.z = sy * 1.15;
+      clawThumb.renderOrder = 31;
+      this.treatLobsterClaws.add(clawBody, clawThumb);
+    }
+
+    this.treatTailCharmGroup.add(this.treatCharmChicken, this.treatCharmFish, this.treatCharmLobster);
+    this.treatTailCharmGroup.position.set(0.70, 0, 0);
+
     this.treatGroup.add(
       this.treatPureeMesh,
       cavityMesh,
       this.treatNozzleMesh,
       this.treatBodyMesh,
       this.treatRolledMesh,
+      this.treatTailCharmGroup,
+      this.treatFishDorsal,
+      this.treatLobsterClaws,
     );
+    this.applyTreatFlavorMaterials();
     this.treatGroup.visible = false;
     this.scene.add(this.treatGroup);
   }
@@ -5004,6 +5613,20 @@ export class KuroCatEngine3D {
     (this.treatBodyMat.uniforms.uRim.value as THREE.Color).set(spec.pouchBase);
     this.treatPureeMat.uniforms.uMap.value = this.getTreatPureeTexture(this.treatFlavor);
     (this.treatPureeMat.uniforms.uRim.value as THREE.Color).set(spec.pureeHighlight);
+
+    const isChicken = this.treatFlavor === 'chicken';
+    const isLobster = this.treatFlavor === 'lobster';
+    const isFish = !isChicken && !isLobster;
+    this.treatCharmChicken.visible = isChicken;
+    this.treatCharmLobster.visible = isLobster;
+    this.treatLobsterClaws.visible = isLobster;
+    this.treatCharmFish.visible = isFish;
+    this.treatFishDorsal.visible = isFish;
+    if (this.treatFishTailMat && isFish) {
+      const tailHex = this.treatFlavor === 'salmon' ? '#f97316' : spec.tubePrimary;
+      (this.treatFishTailMat.uniforms.uBase.value as THREE.Color).set(tailHex);
+      (this.treatFishTailMat.uniforms.uRim.value as THREE.Color).set(spec.tubeLight);
+    }
   }
 
   private computeTreatMouthWorld(): void {
@@ -5270,6 +5893,8 @@ export class KuroCatEngine3D {
     this.treatRolledMesh.position.x = 0.076 + bodyLen + 0.014;
     const rollThick = 1.0 + (1 - rem) * 0.62;
     this.treatRolledMesh.scale.set(rollThick, 1.0, rollThick);
+    this.treatTailCharmGroup.position.x = 0.076 + bodyLen + 0.026;
+    this.treatFishDorsal.position.x = 0.076 + bodyLen * 0.52;
 
     // Plump creamy puree blob swells while squeezing & compresses subtly with each tongue lick!
     const isLicking = this.treatPhase === 'licking';
@@ -5284,8 +5909,25 @@ export class KuroCatEngine3D {
   // ---- Internal helpers ----
 
   private wakeRendering(): void {
+    if (this.disposed || this.displaySleeping || !this.running) return;
+    // Wake immediately from true 0-FPS deep-sleep hibernation on any keystroke, mouse move, or interaction
+    if (this.deepSleepFrozen) {
+      this.deepSleepFrozen = false;
+      this.deepSleepSinceMs = 0;
+      this.isIdlePacing = false;
+      if (this.rafId === null && this.idleTimer === null) {
+        this.lastFrameMs = performance.now();
+        this.nextActiveFrameMs = 0;
+        this.directRafMs = null;
+        this.rafId = requestAnimationFrame(this.renderFrame);
+      }
+      return;
+    }
     // Only interrupt idle/sleep timers so active 60 FPS / 30 FPS pacing is never defeated by high-Hz mouse storms!
     if (this.idleTimer === null || !this.isIdlePacing) return;
+    // While handover assets/stage are still preparing, ignore unrelated mouse wake storms so
+    // CPU/GPU stay focused on preparation; `onReady` wakes immediately once `player.isReady` is true.
+    if (this.film !== null && !this.film.visible && !this.film.player.isReady) return;
     window.clearTimeout(this.idleTimer);
     this.idleTimer = null;
     this.isIdlePacing = false;
@@ -5485,7 +6127,7 @@ export class KuroCatEngine3D {
     if (this.film) {
       const film = this.film;
       const previousFilmTime = film.player.currentTime;
-      const state = film.player.poll(this.gameActive || this.fpsCap === 30 ? 30 : 50);
+      const state = film.player.poll((this.gameActive && this.fpsCap !== 60) || this.fpsCap === 30 ? 30 : 50);
       const filmTime = film.player.currentTime;
       if (this.handoverInterrupted()) {
         this.cancelHandover();
@@ -5911,7 +6553,7 @@ export class KuroCatEngine3D {
     this.bend.z = this.sHunch.step(targetHunch * peekCalm, dt) * peekCalm;
     this.bend.squash = this.sSquash.step(targetSquash, dt);
     this.bend.bellySwell =
-      (this.sleepAmt * 0.095 + (typingActive ? 0.035 : 0) - scruff * 0.16 - this.stretchAmt * 0.05) * peekCalm;
+      (this.sleepAmt * 0.095 - scruff * 0.16 - this.stretchAmt * 0.05) * peekCalm;
 
     // Lift gently within top frustum headroom & true scruff-pivoted pendulum-swing when scruffed, OR dock head-only flush against screen edge when peeking!
     const baseRotZ = clamp(scruff * this.scruffSwing * 0.21, -0.38, 0.38);
@@ -5958,22 +6600,38 @@ export class KuroCatEngine3D {
       hp.mesh.rotation.z = scruff * scruffSwingClamped * 0.14;
     }
 
-    // 5) Head pose & silky eye tracking (screen-center basis on desktop prevents corner eye-rolling!)
-    const localGx = Math.tanh(this.cursorNdc.x * 1.45);
-    const localGy = Math.tanh(this.cursorNdc.y * 1.35);
+    // 5) Head pose & silky eye tracking (eye-centered radial vector in 'window' mode so tiny
+    //    scaled cats point accurately toward faraway cursors without pinning to a 45° corner,
+    //    and per-monitor screen-center basis in 'screen' mode with smooth local eye-contact blend!)
+    const eyeDx = (this.lastCursorRelX - 0.49) * 2;
+    const eyeDy = (0.37 - this.lastCursorRelY) * 2;
+    const eyeDist = Math.hypot(eyeDx, eyeDy);
+    const radialScale = eyeDist > 1e-4 ? Math.tanh(eyeDist * 1.15) / eyeDist : 0;
+    const localGx = eyeDx * radialScale;
+    const localGy = eyeDy * radialScale;
     let gx = localGx;
     let gy = localGy;
     if (this.eyeGazeMode === 'screen' && this.hasGlobalScreenCursor && !this.embedded) {
-      const screenDx = clamp((this.lastMouseNX - 0.5) * 2, -1, 1);
-      // 3D gaze +Y is UP, whereas lastMouseNY is Y-down (0 = top edge, 1 = bottom edge)
-      const screenDyUp = clamp((0.5 - this.lastMouseNY) * 2, -1, 1);
-      const screenGx = Math.tanh(screenDx * 1.15);
-      // Keep upward gaze gentle so working near the top of the screen never looks like rolling eyes back
-      const screenGy = Math.tanh(screenDyUp * (screenDyUp > 0 ? 0.82 : 1.05));
-      const localDist = Math.hypot(this.lastCursorRelX - 0.5, this.lastCursorRelY - 0.42);
-      const localBlend = this.cursorOverCat ? 1 : 1 - smoothstep(0.38, 0.82, localDist);
-      gx = mix(screenGx, localGx, localBlend);
-      gy = mix(screenGy, localGy, localBlend);
+      if (this.screenGazeAnchor) {
+        const anchored = computeAnchoredScreenGaze(
+          this.lastMouseNX,
+          this.lastMouseNY,
+          this.screenGazeAnchor,
+        );
+        gx = anchored.gx;
+        gy = anchored.gyUp;
+      } else {
+        const screenDx = clamp((this.lastMouseNX - 0.5) * 2, -1, 1);
+        // 3D gaze +Y is UP, whereas lastMouseNY is Y-down (0 = top edge, 1 = bottom edge)
+        const screenDyUp = clamp((0.5 - this.lastMouseNY) * 2, -1, 1);
+        const screenGx = Math.tanh(screenDx * 1.15);
+        // Keep upward gaze gentle so working near the top of the screen never looks like rolling eyes back
+        const screenGy = Math.tanh(screenDyUp * (screenDyUp > 0 ? 0.82 : 1.05));
+        const localDist = Math.hypot(this.lastCursorRelX - 0.49, this.lastCursorRelY - 0.37);
+        const localBlend = this.cursorOverCat ? 1 : 1 - smoothstep(0.38, 0.82, localDist);
+        gx = mix(screenGx, localGx, localBlend);
+        gy = mix(screenGy, localGy, localBlend);
+      }
     }
     const lookCursor = t - this.cursorActiveAt < 2.5;
 
@@ -6117,7 +6775,9 @@ export class KuroCatEngine3D {
     // Deform one-piece body+head smoothly & sync headMount + optional collar!
     this.deformCatBody();
     this.placeHeadAndCollar();
-    this.updateNameTag3D(dt);
+    if (!this.externalRenderHook || this.privacyMode || this.treatActive) {
+      this.updateNameTag3D(dt);
+    }
 
     // Sync 3D yawn & angry "老吴~" feline "ω"-lipped yowl mouth (wide open on "老", pursing into rounded "O" on "吴~").
     // Note: tailYowlAmt NEVER closes the eyes so angry V-eyes stay fierce & wide open.
@@ -6901,7 +7561,12 @@ export class KuroCatEngine3D {
       }
     }
 
-    if (this.sleepAmt > 0.65 && t >= this.nextZ) {
+    // Stop spawning new floating "Z" sprites 3s before the 10-min 0-FPS deep-sleep cutoff
+    // so existing Z particles float away cleanly instead of freezing mid-air.
+    const deepSleepElapsedMs =
+      this.deepSleepSinceMs > 0 ? Math.max(0, performance.now() - this.deepSleepSinceMs) : 0;
+    const approachingZeroFps = !this.embedded && deepSleepElapsedMs >= 597_000;
+    if (this.sleepAmt > 0.65 && !approachingZeroFps && t >= this.nextZ) {
       this.nextZ = t + 1.35;
       this.headMount.updateMatrixWorld(false);
       const zPos = this.tmpFxPos.set(0.46, 0.42, 0.16).applyMatrix4(this.headMount.matrixWorld);
