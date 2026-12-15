@@ -96,6 +96,7 @@ test('#181 / PR #221: 3D name-tag strap matches ordinary collar scale without do
   try {
     const { CatNameTag3D } = await vite.ssrLoadModule('/src/catNameTag3d.ts');
     const { KuroCatEngine3D } = await vite.ssrLoadModule('/src/catEngine3d.ts');
+    const { DEFAULT_KNITTING_PERSISTED } = await vite.ssrLoadModule('/src/knittingState.ts');
 
     const collarY = 1.24;
     const defaultPts = buildContourOutlineSamplePts(1.0);
@@ -106,6 +107,7 @@ test('#181 / PR #221: 3D name-tag strap matches ordinary collar scale without do
       collarGroup: new THREE.Group(),
       redRibbonGroup: null,
       bellGroup: new THREE.Group(),
+      knittingPersisted: { ...DEFAULT_KNITTING_PERSISTED },
       bend: { x: 0.04, z: -0.02, squash: 0.01, bellySwell: 0.0 },
       headRot: { pitch: 0.08, yaw: 0, roll: 0 },
       sleepAmt: 0,
