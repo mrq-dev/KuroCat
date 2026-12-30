@@ -1179,7 +1179,7 @@
               </div>
             </section>
 
-            <!-- Hero Row 4: Full-Screen Teaser Wand Mini-Game + Inline Settings Drawer -->
+            <!-- Hero Row 4: Full-Screen Teaser Wand Mini-Game -->
             <div class="interact-mode-tile" id="tile-mode-teaser-wand" style="grid-column: 1 / -1;">
               <button
                 class="interact-tile-main"
@@ -1194,52 +1194,7 @@
                   <span class="interact-tile-sub" id="tile-teaser-wand-sub">全屏逗猫 · 扑中消气</span>
                 </span>
               </button>
-              <button
-                class="interact-tile-gear"
-                data-collapse-toggle="teaserWand"
-                type="button"
-                aria-expanded="false"
-                title="展开详细设置"
-                aria-label="Teaser wand settings"
-              >
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M6 9l6 6 6-6"></path>
-                </svg>
-              </button>
             </div>
-
-            <!-- Drawer 6: Teaser Wand Settings (Hidden when collapsed; opens directly below Teaser Wand tile) -->
-            <section class="menu-card collapsible-section interact-inline-drawer is-collapsed" id="teaser-wand-card" data-collapse-card="teaserWand" style="grid-column: 1 / -1;">
-              <button
-                class="card-head section-collapse-head"
-                data-collapse-toggle="teaserWand"
-                type="button"
-                aria-expanded="false"
-              >
-                <span class="card-head-left">
-                  <span class="card-title">🪶 逗猫棒设置</span>
-                  <span class="section-summary-pill" id="teaser-wand-summary-pill">状态栏显示</span>
-                </span>
-                <span class="card-head-right">
-                  <svg class="section-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M6 9l6 6 6-6"></path>
-                  </svg>
-                </span>
-              </button>
-              <div class="section-collapse-body">
-                <button
-                  class="toggle-row"
-                  data-action="toggle-teaser-wand-hud"
-                  type="button"
-                  role="switch"
-                  aria-checked="false"
-                  id="sw-teaser-wand-hide-hud"
-                >
-                  <span class="toggle-label">隐藏状态栏</span>
-                  <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
-                </button>
-              </div>
-            </section>
           </div>
 
           <!-- Installed Skills Tiles (auto-hidden when 0 skills installed; matches Fishing/Treat tile UI) -->
@@ -1463,6 +1418,20 @@
                     aria-label="搜索好友"
                   />
                   <div class="visit-friends-list" id="visit-friends-list"></div>
+                  <div class="visit-friend-chat-panel hidden" id="visit-friend-chat-panel" role="region" aria-label="好友本机聊天记录">
+                    <div class="vfcp-head">
+                      <div class="vfcp-title-wrap">
+                        <span class="vfcp-title" id="vfcp-title">💬 聊天记录</span>
+                        <span class="vfcp-privacy" id="vfcp-privacy">🔒 仅存本机</span>
+                      </div>
+                      <div class="vfcp-actions">
+                        <button class="vf-btn vfcp-btn" type="button" id="btn-vfcp-save-toggle" title="切换是否将好友聊天记录留存在本机（服务端从不留存）">💾</button>
+                        <button class="vf-btn del vfcp-btn" type="button" id="btn-vfcp-clear" title="清空与该好友的本机聊天记录">🗑️</button>
+                        <button class="vf-btn vfcp-btn" type="button" id="btn-vfcp-close" title="收起聊天记录">✕</button>
+                      </div>
+                    </div>
+                    <div class="vfcp-list" id="vfcp-list"></div>
+                  </div>
                 </div>
 
                 <div class="visit-recent-row hidden" id="visit-recent-row"></div>
@@ -1698,6 +1667,8 @@
                     <option value="pt-BR">Português</option>
                     <option value="ru-RU">Русский</option>
                     <option value="de-DE">Deutsch</option>
+                    <option value="fr-FR">Français</option>
+                    <option value="it-IT">Italiano</option>
                     <option value="ar-EG">العربية</option>
                   </select>
                   <svg class="select-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -2039,6 +2010,20 @@
                     <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
                   </button>
 
+                  <button
+                    class="toggle-row"
+                    data-action="toggle-hide-from-capture"
+                    type="button"
+                    role="switch"
+                    aria-checked="false"
+                    id="sw-hide-from-capture"
+                    data-i18n-title="menu.toggle_hide_from_capture_title"
+                    title="开启后系统截图、微信/QQ 截图与共享屏幕时自动隐藏桌面猫（不影响 OBS 透明源与直播捕获窗）"
+                  >
+                    <span class="toggle-label" data-i18n="menu.toggle_hide_from_capture">截图时自动隐藏</span>
+                    <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+                  </button>
+
                   <button class="toggle-row" data-action="toggle-lock" type="button" role="switch" aria-checked="false" id="sw-lock">
                     <span class="toggle-label-wrap">
                       <span class="toggle-label" data-i18n="menu.toggle_lock_short">鼠标穿透锁定</span>
@@ -2182,7 +2167,7 @@
                           </svg>
                         </div>
                       </div>
-                      <div class="live-guide-hint" id="obs-sync-hint" data-i18n="menu.obs_sync_hint">桌面撸猫/戳猫与 Alt+Shift+1~6 同步至 OBS</div>
+                      <div class="live-guide-hint" id="obs-sync-hint" data-i18n="menu.obs_sync_hint">支持 OBS 与哔哩哔哩直播姬（添加浏览器源填同一地址，3D 黑屏加 ?mode=2d）；桌面撸猫与表情快捷键实时同步</div>
                     </div>
                   </div>
 
@@ -2231,7 +2216,7 @@
                           </svg>
                         </div>
                       </div>
-                      <div class="live-guide-hint" data-i18n="menu.live_guide_hint">窗口捕获选 KuroCat Live（黑屏切 Win10 模式）→ 开色度键；抖音直播伴侣请用 OBS 虚拟摄像机中转</div>
+                      <div class="live-guide-hint" data-i18n="menu.live_guide_hint">窗口捕获选 KuroCat Live（黑屏切 Win10/WGC 模式）→ 开色度键；B 站直播姬推荐用左侧透明源；抖音直播伴侣请用 OBS 虚拟摄像机中转</div>
                     </div>
                   </div>
                 </div>

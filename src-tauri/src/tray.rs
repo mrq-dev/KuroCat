@@ -46,6 +46,7 @@ struct TrayCheckHandles {
     desktop_hud_hidden: CheckMenuItem<Wry>,
     key_bubbles: CheckMenuItem<Wry>,
     privacy_guard: CheckMenuItem<Wry>,
+    hide_from_capture: Option<CheckMenuItem<Wry>>,
     sound_toggle: CheckMenuItem<Wry>,
     idle_purr_toggle: CheckMenuItem<Wry>,
     typing_sound_toggle: CheckMenuItem<Wry>,
@@ -109,6 +110,8 @@ struct TrayCheckHandles {
     lang_pt_br: CheckMenuItem<Wry>,
     lang_ru_ru: CheckMenuItem<Wry>,
     lang_de_de: CheckMenuItem<Wry>,
+    lang_fr_fr: CheckMenuItem<Wry>,
+    lang_it_it: CheckMenuItem<Wry>,
     lang_ar_eg: CheckMenuItem<Wry>,
 }
 
@@ -293,6 +296,9 @@ pub fn sync_checkmarks(s: &AppSettings) {
         let _ = h.desktop_hud_hidden.set_checked(s.desktop_hud_mode == "hidden");
         let _ = h.key_bubbles.set_checked(s.show_key_bubbles);
         let _ = h.privacy_guard.set_checked(s.privacy_password_guard);
+        if let Some(ref item) = h.hide_from_capture {
+            let _ = item.set_checked(s.hide_from_capture);
+        }
         let _ = h.sound_toggle.set_checked(s.sound_enabled);
         let _ = h.idle_purr_toggle.set_checked(s.idle_purr_enabled);
         let _ = h.typing_sound_toggle.set_checked(s.typing_sound_enabled);
@@ -370,6 +376,8 @@ pub fn sync_checkmarks(s: &AppSettings) {
         let _ = h.lang_pt_br.set_checked(s.language == "pt-BR");
         let _ = h.lang_ru_ru.set_checked(s.language == "ru-RU");
         let _ = h.lang_de_de.set_checked(s.language == "de-DE");
+        let _ = h.lang_fr_fr.set_checked(s.language == "fr-FR");
+        let _ = h.lang_it_it.set_checked(s.language == "it-IT");
         let _ = h.lang_ar_eg.set_checked(s.language == "ar-EG");
     }
 }
@@ -512,6 +520,18 @@ fn build_tray_menu(
         initial.privacy_password_guard,
         None::<&str>,
     )?;
+    let hide_from_capture = if crate::capture_exclusion_supported() {
+        Some(CheckMenuItem::with_id(
+            app,
+            "hide_from_capture",
+            t(lang, "tray.hide_from_capture"),
+            true,
+            initial.hide_from_capture,
+            None::<&str>,
+        )?)
+    } else {
+        None
+    };
     let sound_toggle = CheckMenuItem::with_id(
         app,
         "sound_toggle",
@@ -850,6 +870,8 @@ fn build_tray_menu(
     let lang_pt_br = CheckMenuItem::with_id(app, "lang_pt-BR", "Português", true, initial.language == "pt-BR", None::<&str>)?;
     let lang_ru_ru = CheckMenuItem::with_id(app, "lang_ru-RU", "Русский", true, initial.language == "ru-RU", None::<&str>)?;
     let lang_de_de = CheckMenuItem::with_id(app, "lang_de-DE", "Deutsch", true, initial.language == "de-DE", None::<&str>)?;
+    let lang_fr_fr = CheckMenuItem::with_id(app, "lang_fr-FR", "Français", true, initial.language == "fr-FR", None::<&str>)?;
+    let lang_it_it = CheckMenuItem::with_id(app, "lang_it-IT", "Italiano", true, initial.language == "it-IT", None::<&str>)?;
     let lang_ar_eg = CheckMenuItem::with_id(app, "lang_ar-EG", "العربية", true, initial.language == "ar-EG", None::<&str>)?;
     let lang_menu = Submenu::with_items(
         app,
@@ -867,6 +889,8 @@ fn build_tray_menu(
             &lang_pt_br,
             &lang_ru_ru,
             &lang_de_de,
+            &lang_fr_fr,
+            &lang_it_it,
             &lang_ar_eg,
         ],
     )?;
@@ -932,24 +956,30 @@ fn build_tray_menu(
     // Consolidate appearance/scale/keyboard/tail/interaction toggles into one clean submenu
     // so the top-level tray popup stays compact and scannable instead of sprawling vertically.
     let appearance_sep = PredefinedMenuItem::separator(app)?;
+    let mut appearance_items: Vec<&dyn IsMenuItem<Wry>> = vec![
+        &scale_menu,
+        &kb_menu,
+        &tail_menu,
+        &appearance_sep,
+        &privacy_guard,
+    ];
+    if let Some(ref item) = hide_from_capture {
+        appearance_items.push(item);
+    }
+    appearance_items.extend_from_slice(&[
+        &key_bubbles,
+        &sound_toggle,
+        &idle_purr_toggle,
+        &typing_sound_toggle,
+        &volume_menu,
+        &always_on_top,
+        &yield_on_fullscreen,
+    ]);
     let appearance_menu = Submenu::with_items(
         app,
         t(lang, "tray.appearance_menu"),
         true,
-        &[
-            &scale_menu as &dyn IsMenuItem<Wry>,
-            &kb_menu,
-            &tail_menu,
-            &appearance_sep,
-            &privacy_guard,
-            &key_bubbles,
-            &sound_toggle,
-            &idle_purr_toggle,
-            &typing_sound_toggle,
-            &volume_menu,
-            &always_on_top,
-            &yield_on_fullscreen,
-        ],
+        &appearance_items,
     )?;
 
     let sys_sep = PredefinedMenuItem::separator(app)?;
@@ -1073,6 +1103,7 @@ fn build_tray_menu(
         desktop_hud_hidden,
         key_bubbles,
         privacy_guard,
+        hide_from_capture,
         sound_toggle,
         idle_purr_toggle,
         typing_sound_toggle,
@@ -1136,6 +1167,8 @@ fn build_tray_menu(
         lang_pt_br,
         lang_ru_ru,
         lang_de_de,
+        lang_fr_fr,
+        lang_it_it,
         lang_ar_eg,
     };
 
@@ -1597,6 +1630,18 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                     sync_checkmarks(&updated);
                     let _ = app.emit("kuro-settings", updated);
                 }
+                "hide_from_capture" => {
+                    let (next_exclude, updated) = {
+                        let mut s = state.settings.lock().unwrap();
+                        s.hide_from_capture = !s.hide_from_capture;
+                        let next = s.hide_from_capture;
+                        crate::config::save_settings(&s);
+                        (next, s.clone())
+                    };
+                    sync_checkmarks(&updated);
+                    crate::apply_capture_exclusion_to_all_pet_windows(app, next_exclude);
+                    let _ = app.emit("kuro-settings", updated);
+                }
                 "sound_toggle" => {
                     let updated = {
                         let mut s = state.settings.lock().unwrap();
@@ -1892,6 +1937,8 @@ pub fn setup_tray(app: &AppHandle, initial: &AppSettings) -> tauri::Result<()> {
                 "lang_pt-BR" => apply_language_and_save(app, "pt-BR"),
                 "lang_ru-RU" => apply_language_and_save(app, "ru-RU"),
                 "lang_de-DE" => apply_language_and_save(app, "de-DE"),
+                "lang_fr-FR" => apply_language_and_save(app, "fr-FR"),
+                "lang_it-IT" => apply_language_and_save(app, "it-IT"),
                 "lang_ar-EG" => apply_language_and_save(app, "ar-EG"),
                 "desktop_shortcut" => {
                     let _ = crate::config::create_desktop_shortcut();
